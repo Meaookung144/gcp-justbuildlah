@@ -11,21 +11,6 @@ interface ComparisonMatrixProps {
   totalSavingsSgd?: number;
 }
 
-const STORE_COLOR: Partial<Record<SgPlatform, string>> = {
-  'Amazon SG': 'bg-[#232f3e] text-white',
-  FairPrice: 'bg-[#0b57d0] text-white',
-  'Shopee SG': 'bg-[#ee4d2d] text-white',
-  'Lazada SG': 'bg-[#1a1d6d] text-white',
-};
-
-function StoreAvatar({ platform }: { platform: SgPlatform }) {
-  return (
-    <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-medium ${STORE_COLOR[platform] ?? 'bg-[#5f6368] text-white'}`} aria-hidden="true">
-      {platform.charAt(0)}
-    </span>
-  );
-}
-
 function storeLinkLabel(platform: SgPlatform) {
   return `View on ${platform.replace(/ SG$/, '')}`;
 }
