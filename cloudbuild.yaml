@@ -1,0 +1,170 @@
+# ==============================================================================
+# CartLah — First-Class Google Cloud Build CI/CD Pipeline
+# Runs: Install -> Typecheck -> Build -> Live 12-Check E2E Gate ->
+#       Docker Build/Push -> Cloud Run Deploy (asia-southeast1) -> Smoke Check
+#
+# Manual run (via ./deploy.sh or direct):
+#   gcloud builds submit --config=cloudbuild.yaml \
+#     --substitutions=_REGION=asia-southeast1,_SERVICE=cartlah,_AR_REPO=cartlah
+# ==============================================================================
+
+substitutions:
+  _SERVICE: cartlah
+  _REGION: asia-southeast1
+  _AR_REPO: cartlah
+  _MIN_INSTANCES: "1"
+  _MAX_INSTANCES: "5"
+  _GITHUB_REPO_URL: "https://github.com/Meaookung144/gcp-justbuildlah"
+  _GEMINI_SECRET: ""
+  _AP2_SECRET: ""
+  _DATABASE_SECRET: ""
+
+steps:
+  # ----------------------------------------------------------------------------
+  # Step 1: CI Install, Typecheck, Production Build & Client Secret Leak Check
+  # ----------------------------------------------------------------------------
+  - name: "node:22-slim"
+    id: "ci-install-typecheck-build"
+    entrypoint: "bash"
+    args:
+      - "-ceu"
+      - |
+        echo "==> [CI 1/5] Installing dependencies, typechecking & building CartLah..."
+        if [ -f package-lock.json ]; then npm ci; else npm install; fi
+        npm run typecheck
+        npm run build
+        if grep -rnE "AIza[0-9A-Za-z_-]{20,}|GEMINI_API_KEY" dist/client/; then
+          echo "ERROR: Potential secret leaked into dist/client/!" >&2
+          exit 1
+        fi
+        echo "==> [CI 1/5] Typecheck, build & client secret scan PASSED."
+
+  # ----------------------------------------------------------------------------
+  # Step 2: CI Automated E2E Gate (12-check suite against production server)
+  # ----------------------------------------------------------------------------
+  - name: "node:22-slim"
+    id: "ci-e2e-gate"
+    entrypoint: "bash"
+    args:
+      - "-ceu"
+      - |
+        echo "==> [CI 2/5] Installing python3 & booting compiled production server for E2E gate..."
+        apt-get update && apt-get install -y --no-install-recommends python3 >/dev/null && rm -rf /var/lib/apt/lists/*
+        NODE_ENV=production PORT=8080 node dist/server/index.js &
+        SERVER_PID=$$!
+        trap 'kill "$$SERVER_PID" 2>/dev/null || true' EXIT
+
+        node -e '
+          const deadline = Date.now() + 15000;
+          (async () => {
+            while (Date.now() < deadline) {
+              try {
+                const r = await fetch("http://127.0.0.1:8080/healthz");
+                if (r.ok) process.exit(0);
+              } catch {}
+              await new Promise((r) => setTimeout(r, 250));
+            }
+            console.error("Timed out waiting for /healthz");
+            process.exit(1);
+          })();
+        '
+
+        BASE_URL=http://127.0.0.1:8080 npm run verify:e2e
+        echo "==> [CI 2/5] All 12 E2E checks PASSED."
+
+  # ----------------------------------------------------------------------------
+  # Step 3: Build & Push Production Container Image to Artifact Registry
+  # ----------------------------------------------------------------------------
+  - name: "gcr.io/cloud-builders/docker"
+    id: "build-image"
+    args:
+      - "build"
+      - "-t"
+      - "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE}:$BUILD_ID"
+      - "-t"
+      - "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE}:latest"
+      - "."
+
+  - name: "gcr.io/cloud-builders/docker"
+    id: "push-image"
+    args:
+      - "push"
+      - "--all-tags"
+      - "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE}"
+
+  # ----------------------------------------------------------------------------
+  # Step 4: Deploy to Google Cloud Run (asia-southeast1, public unauthenticated)
+  # ----------------------------------------------------------------------------
+  - name: "gcr.io/google.com/cloudsdktool/cloud-sdk"
+    id: "deploy-cloud-run"
+    entrypoint: "bash"
+    args:
+      - "-ceu"
+      - |
+        echo "==> [CI 4/5] Deploying ${_SERVICE} to Cloud Run (${_REGION})..."
+        DEPLOY_ARGS=(
+          run deploy "${_SERVICE}"
+          --image "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE}:$BUILD_ID"
+          --region "${_REGION}"
+          --platform managed
+          --allow-unauthenticated
+          --port 8080
+          --min-instances "${_MIN_INSTANCES}"
+          --max-instances "${_MAX_INSTANCES}"
+          --memory 1Gi
+          --cpu 1
+          --timeout 300
+          --set-env-vars "NODE_ENV=production,CLOUD_RUN_REGION=${_REGION},GITHUB_REPO_URL=${_GITHUB_REPO_URL}"
+          --quiet
+        )
+
+        SECRETS_LIST=()
+        if [ -n "${_GEMINI_SECRET}" ]; then
+          SECRETS_LIST+=("GEMINI_API_KEY=${_GEMINI_SECRET}")
+        fi
+        if [ -n "${_AP2_SECRET}" ]; then
+          SECRETS_LIST+=("AP2_HMAC_SECRET=${_AP2_SECRET}")
+        fi
+        if [ -n "${_DATABASE_SECRET}" ]; then
+          SECRETS_LIST+=("DATABASE_URL=${_DATABASE_SECRET}")
+        fi
+        if [ "$${#SECRETS_LIST[@]}" -gt 0 ]; then
+          JOINED_SECRETS="$$(IFS=,; echo "$${SECRETS_LIST[*]}")"
+          echo "    Mounting Secret Manager entries: $${JOINED_SECRETS}"
+          DEPLOY_ARGS+=(--set-secrets "$${JOINED_SECRETS}")
+        else
+          echo "    No Secret Manager substitutions provided; running with clean deterministic fallback."
+        fi
+
+        gcloud "$${DEPLOY_ARGS[@]}"
+
+        SERVICE_URL="$$(gcloud run services describe "${_SERVICE}" --region "${_REGION}" --format='value(status.url)')"
+        echo "$${SERVICE_URL}" > /workspace/.cloudrun_url
+        echo "==> [CI 4/5] Deployed URL: $${SERVICE_URL}"
+
+  # ----------------------------------------------------------------------------
+  # Step 5: Post-Deploy Live Public Smoke Verification (Zero Auth Headers)
+  # ----------------------------------------------------------------------------
+  - name: "gcr.io/google.com/cloudsdktool/cloud-sdk"
+    id: "post-deploy-live-smoke"
+    entrypoint: "bash"
+    args:
+      - "-ceu"
+      - |
+        SERVICE_URL="$$(cat /workspace/.cloudrun_url)"
+        echo "==> [CI 5/5] Verifying live public Cloud Run endpoints at $${SERVICE_URL}..."
+        curl -fsS "$${SERVICE_URL}/" >/dev/null && echo "GET / -> HTTP 200 OK"
+        curl -fsS "$${SERVICE_URL}/cartlah-mark.svg" >/dev/null && echo "GET /cartlah-mark.svg -> HTTP 200 OK"
+        curl -fsS "$${SERVICE_URL}/google-g.png" >/dev/null && echo "GET /google-g.png -> HTTP 200 OK"
+        curl -fsS "$${SERVICE_URL}/api/health"
+        echo ""
+        curl -fsS "$${SERVICE_URL}/.well-known/ucp" | head -c 400
+        echo ""
+        echo "==> [CI 5/5] Live Cloud Run smoke checks PASSED: $${SERVICE_URL}"
+
+images:
+  - "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE}:$BUILD_ID"
+  - "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE}:latest"
+
+options:
+  logging: CLOUD_LOGGING_ONLY

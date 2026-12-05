@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_PATH="${BASH_SOURCE[0]:-$0}"
+SCRIPT_DIR="$(cd -- "$(dirname -- "$SCRIPT_PATH")" && pwd)"
+REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+cd -- "$REPO_ROOT"
+
+pause_if_finder_terminal() {
+  if [ -t 0 ] && [ -t 1 ] && [ "${TERM_PROGRAM:-}" = "Apple_Terminal" ] && [ -z "${CI:-}" ] && [ -z "${NONINTERACTIVE:-}" ]; then
+    printf "Press Return to close..."
+    read -r _ || true
+  fi
+}
+
+resolve_node_path() {
+  local dir candidate ver node_major
+  for dir in \
+    "/opt/homebrew/opt/node@22/bin" \
+    "/opt/homebrew/bin" \
+    "/usr/local/opt/node@22/bin" \
+    "/usr/local/bin" \
+    "$HOME/.volta/bin" \
+    "$HOME/.asdf/shims" \
+    "$HOME/.local/share/mise/shims" \
+    "$HOME/.fnm" \
+    "$HOME/.local/share/fnm" \
+    "$HOME/Library/Application Support/fnm"
+  do
+    if [ -d "$dir" ]; then
+      PATH="$dir:$PATH"
+    fi
+  done
+  export PATH
+
+  if command -v fnm >/dev/null 2>&1; then
+    eval "$(fnm env 2>/dev/null)" || true
+  fi
+
+  node_major=0
+  if command -v node >/dev/null 2>&1; then
+    node_major="$(node -p 'Number(process.versions.node.split(".")[0]) || 0' 2>/dev/null || echo 0)"
+  fi
+
+  if [ "${node_major:-0}" -lt 22 ] && [ -d "$HOME/.nvm/versions/node" ]; then
+    local best_nvm_bin=""
+    for candidate in "$HOME"/.nvm/versions/node/v*/bin; do
+      if [ -x "$candidate/node" ]; then
+        ver="$("$candidate/node" -p 'Number(process.versions.node.split(".")[0]) || 0' 2>/dev/null || echo 0)"
+        if [ "${ver:-0}" -ge 22 ]; then
+          best_nvm_bin="$candidate"
+        fi
+      fi
+    done
+    if [ -n "$best_nvm_bin" ]; then
+      PATH="$best_nvm_bin:$PATH"
+      export PATH
+    fi
+  fi
+}
+
+resolve_node_path
+
+if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
+  echo "ERROR: Node.js 22 or newer is required, but node/npm were not found on PATH." >&2
+  pause_if_finder_terminal
+  exit 1
+fi
+
+NODE_MAJOR="$(node -p 'Number(process.versions.node.split(".")[0]) || 0' 2>/dev/null || echo 0)"
+if [ "${NODE_MAJOR:-0}" -lt 22 ]; then
+  echo "ERROR: Node.js >= 22.0.0 is required (found $(node -v)). Install Node 22+ and retry." >&2
+  pause_if_finder_terminal
+  exit 1
+fi
+
+if [ ! -d node_modules ]; then
+  echo "Installing project dependencies..."
+  if [ -f package-lock.json ]; then
+    npm ci
+  else
+    npm install
+  fi
+fi
+
+if [ ! -f .env ] && [ -f .env.example ]; then
+  echo "No .env found. Creating .env from .env.example (set GEMINI_API_KEY in .env for live Gemini 4)."
+  cp .env.example .env
+fi
+
+SERVER_PORT="${PORT:-8080}"
+CLIENT_PORT="${VITE_PORT:-5173}"
+
+if command -v lsof >/dev/null 2>&1; then
+  for check_port in "$SERVER_PORT" "$CLIENT_PORT"; do
+    existing_pids="$(lsof -tiTCP:"$check_port" -sTCP:LISTEN 2>/dev/null || true)"
+    if [ -n "$existing_pids" ]; then
+      echo "ERROR: Port $check_port is already in use (PID: $(echo "$existing_pids" | tr '\n' ' '))." >&2
+      echo "Stop the process using port $check_port before starting CartLah." >&2
+      pause_if_finder_terminal
+      exit 1
+    fi
+  done
+fi
+
+DEV_PID=""
+cleanup() {
+  local exit_code=$?
+  trap - INT TERM EXIT
+  if [ -n "${DEV_PID:-}" ]; then
+    pkill -TERM -P "$DEV_PID" 2>/dev/null || true
+    kill -TERM "$DEV_PID" 2>/dev/null || true
+    wait "$DEV_PID" 2>/dev/null || true
+  fi
+  exit "$exit_code"
+}
+trap cleanup INT TERM EXIT
+
+echo "Starting CartLah (API on http://localhost:${SERVER_PORT}, UI on http://localhost:${CLIENT_PORT})..."
+echo "Open http://localhost:${CLIENT_PORT} in your browser. Press Control-C to stop."
+
+npm run dev &
+DEV_PID=$!
+wait "$DEV_PID"

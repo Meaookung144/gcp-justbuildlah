@@ -1,0 +1,34 @@
+# Google Cloud Build upload ignore list (keeps tarball lean & secret-free)
+# Note: scripts/ is intentionally INCLUDED so Cloud Build Step 2 runs `npm run verify:e2e`.
+
+.git/
+.gitignore
+node_modules/
+dist/
+build/
+out/
+coverage/
+*.tsbuildinfo
+.cloudrun_url
+
+# Secrets & local env (NEVER upload to Cloud Build)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*credentials*.json
+*service-account*.json
+gcloud-key.json
+
+# Research context, docs & local tooling
+.command/
+context/
+docs/
+.vscode/
+.idea/
+.DS_Store
+*.log
+.playwright/
+playwright-report/
+test-results/

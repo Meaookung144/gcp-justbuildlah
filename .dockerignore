@@ -1,0 +1,42 @@
+# Git & VCS
+.git
+.gitignore
+
+# Secrets & local env
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*credentials*.json
+*service-account*.json
+gcloud-key.json
+
+# Dependencies & local build artifacts
+node_modules
+dist
+build
+out
+coverage
+*.tsbuildinfo
+.cloudrun_url
+
+# Docs, research context, macOS launchers, E2E scripts & deploy helpers not needed in container image
+.command
+context
+docs
+scripts
+README.md
+deploy.sh
+cloudbuild.yaml
+*.md
+
+# OS, editor & test caches
+.DS_Store
+.vscode
+.idea
+*.log
+npm-debug.log*
+.playwright
+playwright-report
+test-results
