@@ -1,0 +1,509 @@
+{
+  "totalDurationSec": 120,
+  "measuredAudioSec": 120,
+  "atempo": 1.16,
+  "scenes": [
+    {
+      "scene": 1,
+      "label": "01 · Sticker Trap",
+      "sceneStart": 0,
+      "sceneEnd": 8.232,
+      "sceneDur": 8.232,
+      "voStart": 0.45,
+      "voEnd": 7.772,
+      "voDur": 7.322
+    },
+    {
+      "scene": 2,
+      "label": "02 · Hidden SG Costs",
+      "sceneStart": 8.232,
+      "sceneEnd": 17.359,
+      "sceneDur": 9.127,
+      "voStart": 8.472,
+      "voEnd": 16.899,
+      "voDur": 8.427
+    },
+    {
+      "scene": 3,
+      "label": "03 · Meet CartLah",
+      "sceneStart": 17.359,
+      "sceneEnd": 27.293,
+      "sceneDur": 9.934,
+      "voStart": 17.599,
+      "voEnd": 26.833,
+      "voDur": 9.234
+    },
+    {
+      "scene": 4,
+      "label": "04 · Zero-PII Vault",
+      "sceneStart": 27.293,
+      "sceneEnd": 39.876,
+      "sceneDur": 12.583,
+      "voStart": 27.533,
+      "voEnd": 39.416,
+      "voDur": 11.883
+    },
+    {
+      "scene": 5,
+      "label": "05 · Gemini 4 Search",
+      "sceneStart": 39.876,
+      "sceneEnd": 51.367,
+      "sceneDur": 11.491,
+      "voStart": 40.116,
+      "voEnd": 50.907,
+      "voDur": 10.791
+    },
+    {
+      "scene": 6,
+      "label": "06 · Traps Caught",
+      "sceneStart": 51.367,
+      "sceneEnd": 65.63,
+      "sceneDur": 14.263,
+      "voStart": 51.607,
+      "voEnd": 65.17,
+      "voDur": 13.563
+    },
+    {
+      "scene": 7,
+      "label": "07 · Verified Winner",
+      "sceneStart": 65.63,
+      "sceneEnd": 75.457,
+      "sceneDur": 9.827,
+      "voStart": 65.87,
+      "voEnd": 74.997,
+      "voDur": 9.127
+    },
+    {
+      "scene": 8,
+      "label": "08 · Sandbox Proof",
+      "sceneStart": 75.457,
+      "sceneEnd": 85.8,
+      "sceneDur": 10.343,
+      "voStart": 75.697,
+      "voEnd": 85.34,
+      "voDur": 9.643
+    },
+    {
+      "scene": 9,
+      "label": "09 · AP2 + HTTP 409",
+      "sceneStart": 85.8,
+      "sceneEnd": 99.38,
+      "sceneDur": 13.58,
+      "voStart": 86.04,
+      "voEnd": 98.92,
+      "voDur": 12.88
+    },
+    {
+      "scene": 10,
+      "label": "10 · WebMCP + GPay",
+      "sceneStart": 99.38,
+      "sceneEnd": 111.434,
+      "sceneDur": 12.054,
+      "voStart": 99.62,
+      "voEnd": 110.974,
+      "voDur": 11.354
+    },
+    {
+      "scene": 11,
+      "label": "11 · Live on Cloud Run",
+      "sceneStart": 111.434,
+      "sceneEnd": 120,
+      "sceneDur": 8.566,
+      "voStart": 111.674,
+      "voEnd": 120.446,
+      "voDur": 8.772
+    }
+  ],
+  "captionGroups": [
+    {
+      "scene": 1,
+      "text": "Six cartons of oat milk,",
+      "start": 0.484,
+      "end": 2.331
+    },
+    {
+      "scene": 1,
+      "text": "$18.50, the cheapest price on the page.",
+      "start": 2.208,
+      "end": 5.15
+    },
+    {
+      "scene": 1,
+      "text": "Easy choice, right?",
+      "start": 5.234,
+      "end": 6.727
+    },
+    {
+      "scene": 1,
+      "text": "Not quite.",
+      "start": 6.621,
+      "end": 7.891
+    },
+    {
+      "scene": 2,
+      "text": "In Singapore, the sticker price is rarely",
+      "start": 8.494,
+      "end": 10.684
+    },
+    {
+      "scene": 2,
+      "text": "what you pay.",
+      "start": 10.544,
+      "end": 11.425
+    },
+    {
+      "scene": 2,
+      "text": "Shipping appears at checkout,",
+      "start": 11.526,
+      "end": 13.071
+    },
+    {
+      "scene": 2,
+      "text": "packs quietly shrink, and allergens hide in",
+      "start": 13.043,
+      "end": 15.979
+    },
+    {
+      "scene": 2,
+      "text": "the fine print.",
+      "start": 15.878,
+      "end": 17.017
+    },
+    {
+      "scene": 3,
+      "text": "Meet Cartla, a private AI shopping agent",
+      "start": 17.621,
+      "end": 20.108
+    },
+    {
+      "scene": 3,
+      "text": "for Singapore, built with Gemini 4 on",
+      "start": 20.054,
+      "end": 22.39
+    },
+    {
+      "scene": 3,
+      "text": "Google Cloud.",
+      "start": 22.203,
+      "end": 23.284
+    },
+    {
+      "scene": 3,
+      "text": "It checks the full cost before you",
+      "start": 23.178,
+      "end": 25.053
+    },
+    {
+      "scene": 3,
+      "text": "choose in five clear steps.",
+      "start": 24.913,
+      "end": 26.883
+    },
+    {
+      "scene": 4,
+      "text": "It starts with your private vault.",
+      "start": 27.623,
+      "end": 29.452
+    },
+    {
+      "scene": 4,
+      "text": "Only your allergies, diet,",
+      "start": 29.347,
+      "end": 30.857
+    },
+    {
+      "scene": 4,
+      "text": "and budget are sent to the cloud.",
+      "start": 30.717,
+      "end": 32.485
+    },
+    {
+      "scene": 4,
+      "text": "Your name plus 65 number,",
+      "start": 32.371,
+      "end": 34.243
+    },
+    {
+      "scene": 4,
+      "text": "HDB block, and postal code stay in",
+      "start": 34.138,
+      "end": 36.385
+    },
+    {
+      "scene": 4,
+      "text": "your browser.",
+      "start": 36.102,
+      "end": 37.009
+    },
+    {
+      "scene": 4,
+      "text": "Zero personal data leaves your device.",
+      "start": 37.024,
+      "end": 39.525
+    },
+    {
+      "scene": 5,
+      "text": "Now pick a shop.",
+      "start": 40.146,
+      "end": 41.39
+    },
+    {
+      "scene": 5,
+      "text": "Let's try the oat milk restock.",
+      "start": 41.285,
+      "end": 43.219
+    },
+    {
+      "scene": 5,
+      "text": "Gemini 4 reads what you need,",
+      "start": 43.113,
+      "end": 44.806
+    },
+    {
+      "scene": 5,
+      "text": "and Cartla lines up offers from Shopee,",
+      "start": 44.701,
+      "end": 46.876
+    },
+    {
+      "scene": 5,
+      "text": "Lazada, Fairprice, and Amazon.",
+      "start": 46.771,
+      "end": 48.947
+    },
+    {
+      "scene": 5,
+      "text": "In this demo, those are sample listings.",
+      "start": 48.841,
+      "end": 51.025
+    },
+    {
+      "scene": 6,
+      "text": "Here's where it gets interesting.",
+      "start": 51.629,
+      "end": 53.209
+    },
+    {
+      "scene": 6,
+      "text": "Shopee's 1850 deal adds $8.49 in shipping,",
+      "start": 53.267,
+      "end": 56.478
+    },
+    {
+      "scene": 6,
+      "text": "and it's only three cartons,",
+      "start": 56.372,
+      "end": 57.918
+    },
+    {
+      "scene": 6,
+      "text": "not six.",
+      "start": 57.778,
+      "end": 58.634
+    },
+    {
+      "scene": 6,
+      "text": "Lazada's oat milk contains skimmed cow's milk",
+      "start": 58.529,
+      "end": 60.855
+    },
+    {
+      "scene": 6,
+      "text": "powder, so your vault blocks it.",
+      "start": 60.659,
+      "end": 62.593
+    },
+    {
+      "scene": 6,
+      "text": "Fairprice adds almost $6 in fees.",
+      "start": 62.548,
+      "end": 65.293
+    },
+    {
+      "scene": 7,
+      "text": "And the winner?",
+      "start": 65.887,
+      "end": 66.726
+    },
+    {
+      "scene": 7,
+      "text": "Amazon, with the highest sticker at $27.90.",
+      "start": 66.646,
+      "end": 69.521
+    },
+    {
+      "scene": 7,
+      "text": "With a $2 voucher and free delivery,",
+      "start": 69.562,
+      "end": 71.531
+    },
+    {
+      "scene": 7,
+      "text": "it lands at $25.90,",
+      "start": 71.46,
+      "end": 73.256
+    },
+    {
+      "scene": 7,
+      "text": "just $4.32 a liter.",
+      "start": 73.185,
+      "end": 75.119
+    },
+    {
+      "scene": 8,
+      "text": "You don't have to take an AI's",
+      "start": 75.714,
+      "end": 76.986
+    },
+    {
+      "scene": 8,
+      "text": "word for the math.",
+      "start": 76.842,
+      "end": 77.921
+    },
+    {
+      "scene": 8,
+      "text": "Deterministic Python Verifier checks every price,",
+      "start": 77.815,
+      "end": 80.667
+    },
+    {
+      "scene": 8,
+      "text": "unit cost, and ingredient,",
+      "start": 80.562,
+      "end": 82.26
+    },
+    {
+      "scene": 8,
+      "text": "and shows you the script,",
+      "start": 82.154,
+      "end": 83.362
+    },
+    {
+      "scene": 8,
+      "text": "the output, and every trap it caught.",
+      "start": 83.222,
+      "end": 85.437
+    },
+    {
+      "scene": 9,
+      "text": "Ready to buy?",
+      "start": 86.083,
+      "end": 87.025
+    },
+    {
+      "scene": 9,
+      "text": "Cartla locks the exact item and total",
+      "start": 86.911,
+      "end": 89.164
+    },
+    {
+      "scene": 9,
+      "text": "in a signed AP2 mandate that expires",
+      "start": 89.058,
+      "end": 91.406
+    },
+    {
+      "scene": 9,
+      "text": "in five minutes.",
+      "start": 91.266,
+      "end": 92.441
+    },
+    {
+      "scene": 9,
+      "text": "If a checkout tries to sneak on",
+      "start": 92.336,
+      "end": 94.018
+    },
+    {
+      "scene": 9,
+      "text": "five extra dollars, the server refuses.",
+      "start": 93.655,
+      "end": 96.227
+    },
+    {
+      "scene": 9,
+      "text": "HTTP 409, payment blocked.",
+      "start": 96.199,
+      "end": 99.047
+    },
+    {
+      "scene": 10,
+      "text": "Approve the real total,",
+      "start": 99.633,
+      "end": 100.903
+    },
+    {
+      "scene": 10,
+      "text": "and WebMCP fills just six delivery fields",
+      "start": 100.797,
+      "end": 103.43
+    },
+    {
+      "scene": 10,
+      "text": "right inside your browser.",
+      "start": 103.342,
+      "end": 104.672
+    },
+    {
+      "scene": 10,
+      "text": "Finish with a Google Pay test checkout,",
+      "start": 104.627,
+      "end": 106.457
+    },
+    {
+      "scene": 10,
+      "text": "and you get a signed record.",
+      "start": 106.352,
+      "end": 107.906
+    },
+    {
+      "scene": 10,
+      "text": "In this demo, nothing is charged and",
+      "start": 107.938,
+      "end": 110.03
+    },
+    {
+      "scene": 10,
+      "text": "no order is placed.",
+      "start": 109.698,
+      "end": 111.097
+    },
+    {
+      "scene": 11,
+      "text": "Oat milk, baby laundry,",
+      "start": 111.691,
+      "end": 113.23
+    },
+    {
+      "scene": 11,
+      "text": "protein tubs.",
+      "start": 113.418,
+      "end": 114.188
+    },
+    {
+      "scene": 11,
+      "text": "Cartla shows the real cost before you",
+      "start": 114.135,
+      "end": 116.235
+    },
+    {
+      "scene": 11,
+      "text": "pay.",
+      "start": 116.095,
+      "end": 116.64
+    },
+    {
+      "scene": 11,
+      "text": "Try it live on Google Cloud Run.",
+      "start": 116.544,
+      "end": 118.583
+    },
+    {
+      "scene": 11,
+      "text": "Cartla, caught before you pay.",
+      "start": 118.469,
+      "end": 119.92
+    }
+  ]
+}

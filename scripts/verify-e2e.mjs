@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 
 const DEFAULT_PORT = (process.env.PORT || "8080").trim();
 const BASE_URL = (process.env.BASE_URL || `http://127.0.0.1:${DEFAULT_PORT}`).replace(/\/+$/, "");
-const IS_EXTERNAL_CLOUD_RUN = /\.run\.app$/i.test(new URL(BASE_URL).hostname);
+const IS_EXTERNAL_CLOUD_RUN = /\.run\.app$|(^|\.)cloud\.run$/i.test(new URL(BASE_URL).hostname);
 
 let passed = 0;
 let failed = 0;

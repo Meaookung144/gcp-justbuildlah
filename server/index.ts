@@ -18,6 +18,19 @@ const app = express();
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
 
+// Send visitors on the old *.run.app URL (or any other host) to the canonical domain.
+// Only active when CANONICAL_HOST is set (Cloud Run deploy); health checks are left alone.
+if (CONFIG.canonicalHost) {
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const isHealth = req.path === "/healthz" || req.path === "/api/health";
+    if (isHealth || req.hostname === CONFIG.canonicalHost) {
+      next();
+      return;
+    }
+    res.redirect(301, `https://${CONFIG.canonicalHost}${req.originalUrl}`);
+  });
+}
+
 app.use(cors());
 app.use(express.json({ limit: "1mb" }));
 

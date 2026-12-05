@@ -7,8 +7,9 @@ import {
   CONFIG,
   hasLiveGeminiKey,
   isGeminiQuotaCoolingDown,
-  markGeminiQuotaExhausted,
+  isGeminiQuotaError,
   summarizeGeminiError,
+  withGeminiKeyFailover,
 } from "./config.js";
 import type {
   ProductOffer,
@@ -610,12 +611,8 @@ async function executeInManagedAgentsSandbox(compactPythonScript: string): Promi
   const prompt =
     "Run `python3 -c \"import os,base64,zlib;exec(zlib.decompress(base64.b64decode(os.environ['CARTLAH_B64']),-15))\"` in bash and print ONLY its exact stdout verbatim (including [INIT], [CALC], [TRAP], [WINNER], and CARTLAH_JSON_START ... CARTLAH_JSON_END) with zero commentary.";
 
-  const agentsAi = new GoogleGenAI({
-    apiKey: CONFIG.geminiApiKey,
-    apiVersion: "v1beta",
-  });
-
-  const runCreate = async (includeAgentConfig: boolean) => {
+  const runCreate = async (includeAgentConfig: boolean, apiKey: string) => {
+    const agentsAi = new GoogleGenAI({ apiKey, apiVersion: "v1beta" });
     const remainingMs = Math.max(4_000, CONFIG.verifySandboxTimeoutMs - (Date.now() - tStart));
     const interaction = await withTimeout(
       agentsAi.interactions.create(
@@ -659,20 +656,20 @@ async function executeInManagedAgentsSandbox(compactPythonScript: string): Promi
     };
   };
 
-  try {
-    return await runCreate(true);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "";
-    if (/429|RESOURCE_EXHAUSTED|quota/i.test(msg)) {
-      markGeminiQuotaExhausted(45_000);
+  // Starts on the first key not in 429 cooldown and fails over to the next key on quota errors.
+  return await withGeminiKeyFailover(async (apiKey) => {
+    try {
+      return await runCreate(true, apiKey);
+    } catch (err) {
+      if (isGeminiQuotaError(err)) throw err;
+      const msg = err instanceof Error ? err.message : "";
+      const remainingMs = CONFIG.verifySandboxTimeoutMs - (Date.now() - tStart);
+      if (remainingMs >= 8_000 && /agent_config|model|invalid|400/i.test(msg)) {
+        return await runCreate(false, apiKey);
+      }
       throw err;
     }
-    const remainingMs = CONFIG.verifySandboxTimeoutMs - (Date.now() - tStart);
-    if (remainingMs >= 8_000 && /agent_config|model|invalid|400/i.test(msg)) {
-      return await runCreate(false);
-    }
-    throw err;
-  }
+  });
 }
 
 async function executeLocalPython3(pythonScript: string): Promise<string> {

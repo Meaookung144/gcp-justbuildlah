@@ -4,8 +4,8 @@ import {
   CONFIG,
   hasLiveGeminiKey,
   isGeminiQuotaCoolingDown,
-  markGeminiQuotaExhausted,
   summarizeGeminiError,
+  withGeminiKeyFailover,
 } from "./config.js";
 import {
   getScenarioOffers,
@@ -273,7 +273,9 @@ export async function runShopSearch(params: {
       : "Sample scenarios are available. Configure GEMINI_API_KEY for live custom search.";
 
   if (hasLiveGeminiKey() && !isGeminiQuotaCoolingDown()) {
-    const ai = new GoogleGenAI({ apiKey: CONFIG.geminiApiKey });
+    // Each call starts on the first key not in 429 cooldown and fails over to the next on quota errors.
+    const generateContent = (req: Parameters<GoogleGenAI["models"]["generateContent"]>[0]) =>
+      withGeminiKeyFailover((apiKey) => new GoogleGenAI({ apiKey }).models.generateContent(req));
 
     // Step 1: Fast intent extraction using gemini-4-hydrogen with low thinking (<1.2s)
     // Runs alongside grounding: the grounding prompt does not depend on it.
@@ -283,7 +285,7 @@ export async function runShopSearch(params: {
       const intentTimer = setTimeout(() => intentAbort.abort(), CONFIG.searchIntentTimeoutMs);
       try {
         const intentRes = await withTimeout(
-          ai.models.generateContent({
+          generateContent({
             model: CONFIG.models.intent,
             contents: [
               "You are CartLah's fast Singapore shopping intent parser.",
@@ -307,11 +309,8 @@ export async function runShopSearch(params: {
       } finally {
         clearTimeout(intentTimer);
       }
-    } catch (err) {
-      if (/429|RESOURCE_EXHAUSTED|quota/i.test(err instanceof Error ? err.message : "")) {
-        markGeminiQuotaExhausted(45_000);
-      }
-      // Non-fatal: deterministic normalizedIntent stays intact
+    } catch {
+      // Non-fatal: deterministic normalizedIntent stays intact (quota cooldowns are tracked per key by withGeminiKeyFailover)
     }
     intentLatencyMs = Date.now() - tIntent;
     })();
@@ -361,7 +360,7 @@ export async function runShopSearch(params: {
         const timer = setTimeout(() => abort.abort(), remainingMs);
         try {
           const res = await withTimeout(
-            ai.models.generateContent({
+            generateContent({
               model: candidateModel,
               contents: groundingPrompt,
               config: {
@@ -402,10 +401,8 @@ export async function runShopSearch(params: {
           groundRes = fb.res;
           activeGroundingModel = fb.model;
         } else {
+          // A quota error here means every key already failed over and is in cooldown.
           lastGroundError = errors.find((e) => /quota|unauthorized/i.test(e)) ?? errors[0] ?? lastGroundError;
-          if (errors.length > 0 && errors.every((e) => /quota/i.test(e))) {
-            markGeminiQuotaExhausted(45_000);
-          }
         }
       } finally {
         releaseHedge();

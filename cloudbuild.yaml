@@ -15,7 +15,10 @@ substitutions:
   _MIN_INSTANCES: "1"
   _MAX_INSTANCES: "5"
   _GITHUB_REPO_URL: "https://github.com/Meaookung144/gcp-justbuildlah"
+  _CANONICAL_HOST: "cartlah.cloud.run"
   _GEMINI_SECRET: ""
+  _GEMINI_SECRET_2: ""
+  _GEMINI_SECRET_3: ""
   _AP2_SECRET: ""
   _DB_SECRET: ""
   _DATABASE_SECRET: ""
@@ -115,13 +118,19 @@ steps:
           --memory 1Gi
           --cpu 1
           --timeout 300
-          --set-env-vars "NODE_ENV=production,CLOUD_RUN_REGION=${_REGION},GITHUB_REPO_URL=${_GITHUB_REPO_URL}"
+          --set-env-vars "NODE_ENV=production,CLOUD_RUN_REGION=${_REGION},GITHUB_REPO_URL=${_GITHUB_REPO_URL},CANONICAL_HOST=${_CANONICAL_HOST}"
           --quiet
         )
 
         SECRETS_LIST=()
         if [ -n "${_GEMINI_SECRET}" ]; then
           SECRETS_LIST+=("GEMINI_API_KEY=${_GEMINI_SECRET}")
+        fi
+        if [ -n "${_GEMINI_SECRET_2}" ]; then
+          SECRETS_LIST+=("GEMINI_API_KEY_2=${_GEMINI_SECRET_2}")
+        fi
+        if [ -n "${_GEMINI_SECRET_3}" ]; then
+          SECRETS_LIST+=("GEMINI_API_KEY_3=${_GEMINI_SECRET_3}")
         fi
         if [ -n "${_AP2_SECRET}" ]; then
           SECRETS_LIST+=("AP2_HMAC_SECRET=${_AP2_SECRET}")
@@ -143,7 +152,11 @@ steps:
         gcloud "$${DEPLOY_ARGS[@]}"
 
         SERVICE_URL="$$(gcloud run services describe "${_SERVICE}" --region "${_REGION}" --format='value(status.url)')"
-        echo "$${SERVICE_URL}" > /workspace/.cloudrun_url
+        if [ -n "${_CANONICAL_HOST}" ]; then
+          echo "https://${_CANONICAL_HOST}" > /workspace/.cloudrun_url
+        else
+          echo "$${SERVICE_URL}" > /workspace/.cloudrun_url
+        fi
         echo "==> [CI 4/5] Deployed URL: $${SERVICE_URL}"
 
   # ----------------------------------------------------------------------------

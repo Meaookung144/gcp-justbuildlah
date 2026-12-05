@@ -37,6 +37,8 @@ PROJECT_ID="${GCP_PROJECT_ID:-$(gcloud config get-value project 2>/dev/null || t
 GITHUB_REPO_URL="${GITHUB_REPO_URL:-https://github.com/Meaookung144/gcp-justbuildlah}"
 MIN_INSTANCES="${MIN_INSTANCES:-1}"
 MAX_INSTANCES="${MAX_INSTANCES:-5}"
+# Every other host (incl. the default *.run.app URL) 301-redirects here. Set CANONICAL_HOST= to disable.
+CANONICAL_HOST="${CANONICAL_HOST-cartlah.cloud.run}"
 
 if ! command -v gcloud >/dev/null 2>&1; then
   echo "ERROR: gcloud CLI is not installed. Install with: brew install --cask google-cloud-sdk" >&2
@@ -145,6 +147,30 @@ else
   echo "    Secret  : 'gemini-api-key' not found in Secret Manager (deploying with verified_snapshot + real Python 3 fallback)"
 fi
 
+# Optional failover keys: secrets gemini-api-key-2 / gemini-api-key-3, or shell GEMINI_API_KEY_2 / _3.
+GEMINI_SECRET_2_SUB=""
+GEMINI_SECRET_3_SUB=""
+for N in 2 3; do
+  SECRET_NAME="gemini-api-key-${N}"
+  SHELL_VAR="GEMINI_API_KEY_${N}"
+  if ! gcloud secrets describe "${SECRET_NAME}" --project "${PROJECT_ID}" >/dev/null 2>&1; then
+    if [[ -n "${!SHELL_VAR:-}" ]]; then
+      echo "    Secret  : Creating Secret Manager '${SECRET_NAME}' from shell ${SHELL_VAR}"
+      gcloud secrets create "${SECRET_NAME}" --replication-policy="automatic" --project "${PROJECT_ID}" --quiet >/dev/null 2>&1 || true
+      printf '%s' "${!SHELL_VAR}" | gcloud secrets versions add "${SECRET_NAME}" --data-file=- --project "${PROJECT_ID}" --quiet >/dev/null
+    else
+      continue
+    fi
+  fi
+  echo "    Secret  : Mounting Secret Manager '${SECRET_NAME}:latest' as ${SHELL_VAR} (failover)"
+  gcloud secrets add-iam-policy-binding "${SECRET_NAME}" \
+    --project "${PROJECT_ID}" \
+    --member="serviceAccount:${COMPUTE_SA}" \
+    --role="roles/secretmanager.secretAccessor" \
+    --quiet >/dev/null 2>&1 || true
+  if [[ "${N}" == "2" ]]; then GEMINI_SECRET_2_SUB="${SECRET_NAME}:latest"; else GEMINI_SECRET_3_SUB="${SECRET_NAME}:latest"; fi
+done
+
 if gcloud secrets describe ap2-hmac-secret --project "${PROJECT_ID}" >/dev/null 2>&1; then
   AP2_SECRET_SUB="ap2-hmac-secret:latest"
   echo "    Secret  : Mounting Secret Manager 'ap2-hmac-secret:latest' as AP2_HMAC_SECRET"
@@ -210,9 +236,15 @@ fi
 
 # 5. Submit full Google Cloud Build CI/CD pipeline (`cloudbuild.yaml`)
 echo "==> [4/5] Submitting Google Cloud Build CI pipeline (cloudbuild.yaml)..."
-SUBSTITUTIONS="_SERVICE=${SERVICE_NAME},_REGION=${REGION},_AR_REPO=${AR_REPO},_MIN_INSTANCES=${MIN_INSTANCES},_MAX_INSTANCES=${MAX_INSTANCES},_GITHUB_REPO_URL=${GITHUB_REPO_URL}"
+SUBSTITUTIONS="_CANONICAL_HOST=${CANONICAL_HOST},_SERVICE=${SERVICE_NAME},_REGION=${REGION},_AR_REPO=${AR_REPO},_MIN_INSTANCES=${MIN_INSTANCES},_MAX_INSTANCES=${MAX_INSTANCES},_GITHUB_REPO_URL=${GITHUB_REPO_URL}"
 if [[ -n "${GEMINI_SECRET_SUB}" ]]; then
   SUBSTITUTIONS="${SUBSTITUTIONS},_GEMINI_SECRET=${GEMINI_SECRET_SUB}"
+fi
+if [[ -n "${GEMINI_SECRET_2_SUB}" ]]; then
+  SUBSTITUTIONS="${SUBSTITUTIONS},_GEMINI_SECRET_2=${GEMINI_SECRET_2_SUB}"
+fi
+if [[ -n "${GEMINI_SECRET_3_SUB}" ]]; then
+  SUBSTITUTIONS="${SUBSTITUTIONS},_GEMINI_SECRET_3=${GEMINI_SECRET_3_SUB}"
 fi
 if [[ -n "${AP2_SECRET_SUB}" ]]; then
   SUBSTITUTIONS="${SUBSTITUTIONS},_AP2_SECRET=${AP2_SECRET_SUB}"
@@ -235,7 +267,11 @@ SERVICE_URL="$(gcloud run services describe "${SERVICE_NAME}" \
   --region "${REGION}" \
   --format='value(status.url)')"
 DETERMINISTIC_URL="https://${SERVICE_NAME}-${PROJECT_NUMBER}.${REGION}.run.app"
-LIVE_URL="${SERVICE_URL:-${DETERMINISTIC_URL}}"
+if [[ -n "${CANONICAL_HOST}" ]]; then
+  LIVE_URL="https://${CANONICAL_HOST}"
+else
+  LIVE_URL="${SERVICE_URL:-${DETERMINISTIC_URL}}"
+fi
 
 echo ""
 echo "==> [5/5] Google Cloud Build CI deployment succeeded!"
