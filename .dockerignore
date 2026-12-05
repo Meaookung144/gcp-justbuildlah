@@ -26,6 +26,7 @@ coverage
 .command
 context
 docs
+videos
 scripts
 README.md
 deploy.sh

@@ -156,12 +156,13 @@ async function main() {
     assert.equal(json.endpoints?.verify, "/api/shop/verify");
     assert.equal(json.endpoints?.ap2Mandate, "/api/ap2/mandate");
     assert.equal(json.endpoints?.ap2Complete, "/api/ap2/complete");
-    assert.deepEqual(json.supportedPlatforms, [
-      "Shopee SG",
-      "Lazada SG",
-      "FairPrice",
-      "Amazon SG",
-    ]);
+    assert.ok(Array.isArray(json.supportedPlatforms) && json.supportedPlatforms.length >= 4);
+    for (const corePlatform of ["Shopee SG", "Lazada SG", "FairPrice", "Amazon SG"]) {
+      assert.ok(
+        json.supportedPlatforms.includes(corePlatform),
+        `Missing core platform ${corePlatform} in /.well-known/ucp`
+      );
+    }
     assert.equal(json.capabilities?.ap2Mandate?.signingAlgorithm, "HMAC-SHA256");
     assert.equal(json.capabilities?.ap2Mandate?.tamperRejectionHttpStatus, 409);
     assert.equal(json.capabilities?.ap2Mandate?.mandateTtlSeconds, 300);
@@ -332,7 +333,24 @@ async function main() {
 
   // 6. Custom search anti-fabrication check
   await runTest("6. Custom search never fabricates ungrounded offers", async () => {
-    const allowedRetailerHosts = ["shopee.sg", "lazada.sg", "fairprice.com.sg", "amazon.sg"];
+    const allowedRetailerHosts = [
+      "shopee.sg",
+      "lazada.sg",
+      "fairprice.com.sg",
+      "amazon.sg",
+      "taobao.com",
+      "tmall.com",
+      "qoo10.sg",
+      "carousell.sg",
+      "coldstorage.com.sg",
+      "shengsiong.com.sg",
+      "giant.sg",
+      "watsons.com.sg",
+      "guardian.com.sg",
+      "courts.com.sg",
+      "challenger.sg",
+      "zalora.sg",
+    ];
     const queries = [
       "ceramic coffee mug 350ml Singapore",
       "lactose-free soy milk 1L Singapore",

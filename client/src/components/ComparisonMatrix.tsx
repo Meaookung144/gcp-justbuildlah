@@ -1,6 +1,7 @@
 import { AlertCircle, Ban, CheckCircle2, ChevronDown, ExternalLink, Sparkles } from 'lucide-react';
 import type { SgPlatform, UiProductOffer } from '../lib/types';
 import { bestPickReason, formatSgd, trapExplanation, trapTitle } from '../lib/humanize';
+import { ShopLogo } from './ShopLogo';
 
 interface ComparisonMatrixProps {
   offers: UiProductOffer[];
@@ -101,8 +102,8 @@ export function ComparisonMatrix({ offers, loading, verifying, winnerOfferId, to
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
-                  <StoreAvatar platform={offer.platform} />
-                  <span className="truncate text-sm text-[#1f1f1f]">{offer.platform}</span>
+                  <ShopLogo platform={offer.platform} size="sm" className="rounded-full" />
+                  <span className="truncate text-sm font-medium text-[#1f1f1f]">{offer.platform}</span>
                 </div>
                 {best ? (
                   <span className="rounded-full bg-[#c4eed0] px-2.5 py-1 text-xs font-medium text-[#0d652d]">Best value</span>

@@ -26,6 +26,7 @@ gcloud-key.json
 .command/
 context/
 docs/
+videos/
 .vscode/
 .idea/
 .DS_Store
