@@ -276,8 +276,9 @@ export async function runShopSearch(params: {
     const ai = new GoogleGenAI({ apiKey: CONFIG.geminiApiKey });
 
     // Step 1: Fast intent extraction using gemini-4-hydrogen with low thinking (<1.2s)
+    // Runs alongside grounding: the grounding prompt does not depend on it.
     const tIntent = Date.now();
-    try {
+    const intentTask = (async () => { try {
       const intentAbort = new AbortController();
       const intentTimer = setTimeout(() => intentAbort.abort(), CONFIG.searchIntentTimeoutMs);
       try {
@@ -313,6 +314,7 @@ export async function runShopSearch(params: {
       // Non-fatal: deterministic normalizedIntent stays intact
     }
     intentLatencyMs = Date.now() - tIntent;
+    })();
 
     // Step 2: Bot-proof SG discovery via Google Search Grounding ONLY for custom queries.
     // Preset benchmark scenarios already have deterministic 4-platform listings, avoiding wasted 30s grounding calls & quota burn.
@@ -332,17 +334,33 @@ export async function runShopSearch(params: {
           ? [CONFIG.models.grounding]
           : [CONFIG.models.grounding, CONFIG.models.intent];
 
+      // Gemini 4 neon grounding often runs past 30s. Hedge: if it has not answered after
+      // CONFIG.groundingHedgeDelayMs, start the fast model too and take whichever returns
+      // parseable JSON first (the primary wins ties). Both share one overall deadline.
       let groundRes: unknown = null;
       let lastGroundError = "timeout";
+      const deadlineAt = tGround + CONFIG.searchGroundingTimeoutMs;
+      const aborts: AbortController[] = [];
+      const errors: string[] = [];
+      let fallbackRes: { model: string; res: unknown } | null = null;
+      let releaseHedge = () => {};
+      const hedgeGate = new Promise<void>((r) => { releaseHedge = r; });
 
-      for (const candidateModel of groundingModelsToTry) {
-        const remainingMs = CONFIG.searchGroundingTimeoutMs - (Date.now() - tGround);
-        if (remainingMs < 1500) break;
-
-        const groundAbort = new AbortController();
-        const groundTimer = setTimeout(() => groundAbort.abort(), remainingMs);
+      const attempt = async (candidateModel: string, startDelayMs: number) => {
+        if (startDelayMs > 0) {
+          // Start the hedge after the delay, or at once if the primary has already failed.
+          let hedgeTimer: ReturnType<typeof setTimeout> | undefined;
+          await Promise.race([hedgeGate, new Promise((r) => { hedgeTimer = setTimeout(r, startDelayMs); })]);
+          clearTimeout(hedgeTimer);
+          if (groundRes) throw new Error("superseded");
+        }
+        const remainingMs = deadlineAt - Date.now();
+        if (remainingMs < 1500) throw new Error(`${candidateModel} timed out before start`);
+        const abort = new AbortController();
+        aborts.push(abort);
+        const timer = setTimeout(() => abort.abort(), remainingMs);
         try {
-          groundRes = await withTimeout(
+          const res = await withTimeout(
             ai.models.generateContent({
               model: candidateModel,
               contents: groundingPrompt,
@@ -351,22 +369,47 @@ export async function runShopSearch(params: {
                 // Gemini 4 spends part of the output budget on thinking; 4096 leaves ample room for grounded JSON.
                 maxOutputTokens: 4096,
                 thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-                abortSignal: groundAbort.signal,
+                abortSignal: abort.signal,
               },
             }),
             remainingMs,
             `${candidateModel} Google Search Grounding`
           );
-          activeGroundingModel = candidateModel;
-          break;
+          if (!tryParseJsonArray((res as { text?: string }).text || "")) {
+            fallbackRes ??= { model: candidateModel, res };
+            throw new Error(`${candidateModel} returned no JSON offers`);
+          }
+          return { model: candidateModel, res };
         } catch (err) {
-          lastGroundError = summarizeGeminiError(err);
-          if (/429|quota/i.test(lastGroundError) && candidateModel === groundingModelsToTry[groundingModelsToTry.length - 1]) {
+          errors.push(summarizeGeminiError(err));
+          if (startDelayMs === 0) releaseHedge();
+          throw err;
+        } finally {
+          clearTimeout(timer);
+        }
+      };
+
+      try {
+        const winner = await Promise.any(
+          groundingModelsToTry.map((m, i) => attempt(m, i === 0 ? 0 : CONFIG.groundingHedgeDelayMs))
+        );
+        groundRes = winner.res;
+        activeGroundingModel = winner.model;
+      } catch {
+        releaseHedge();
+        const fb = fallbackRes as { model: string; res: unknown } | null;
+        if (fb) {
+          groundRes = fb.res;
+          activeGroundingModel = fb.model;
+        } else {
+          lastGroundError = errors.find((e) => /quota|unauthorized/i.test(e)) ?? errors[0] ?? lastGroundError;
+          if (errors.length > 0 && errors.every((e) => /quota/i.test(e))) {
             markGeminiQuotaExhausted(45_000);
           }
-        } finally {
-          clearTimeout(groundTimer);
         }
+      } finally {
+        releaseHedge();
+        for (const a of aborts) a.abort();
       }
 
       if (groundRes) {
@@ -394,8 +437,12 @@ export async function runShopSearch(params: {
         groundingNote = `Live search unavailable (${lastGroundError}). No prices were invented.`;
       }
       groundingLatencyMs = Date.now() - tGround;
+      await intentTask;
     } else if (preset) {
+      await intentTask;
       groundingNote = `${normalizedIntent} (Sample scenario listings · auditing full landed cost & ingredients next.)`;
+    } else {
+      await intentTask;
     }
   } else if (hasLiveGeminiKey() && isGeminiQuotaCoolingDown() && !preset) {
     groundingNote = "Live search temporarily cooling down after Gemini API quota limit (HTTP 429). Try a sample scenario or retry in a moment.";

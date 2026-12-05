@@ -18,7 +18,10 @@ export const CONFIG = {
     process.env.GITHUB_REPO_URL || "https://github.com/Meaookung144/gcp-justbuildlah",
   searchIntentTimeoutMs: 4_500,
   // Gemini 4 Search grounding measured 12–30s with low thinking (up to ~50s at default thinking).
-  searchGroundingTimeoutMs: 32_000,
+  // neon regularly runs 30–40s on multi-retailer queries, so the cap leaves room for that
+  // plus the hydrogen hedge (started at groundingHedgeDelayMs; it answers in ~9–20s).
+  searchGroundingTimeoutMs: 45_000,
+  groundingHedgeDelayMs: 10_000,
   groundingRedirectTimeoutMs: 4_500,
   verifySandboxTimeoutMs: 32_000,
   ap2MandateTtlSeconds: 300,

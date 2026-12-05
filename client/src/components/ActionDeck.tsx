@@ -39,6 +39,41 @@ export const DEFAULT_SG_SCENARIOS: UiScenarioPreset[] = [
   },
 ];
 
+const TYPING_WORDS = ['Groceries', 'Furniture', 'Baby care', 'Skincare', 'Electronics', 'Pet food', 'Kitchenware'];
+
+function TypingWords() {
+  const [wordIndex, setWordIndex] = useState(0);
+  const [text, setText] = useState('');
+  const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    const word = TYPING_WORDS[wordIndex];
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setText(word);
+      const t = setTimeout(() => setWordIndex((i) => (i + 1) % TYPING_WORDS.length), 2200);
+      return () => clearTimeout(t);
+    }
+    let delay = deleting ? 45 : 95;
+    if (!deleting && text === word) delay = 1600;
+    if (deleting && text === '') delay = 300;
+    const t = setTimeout(() => {
+      if (!deleting && text === word) setDeleting(true);
+      else if (deleting && text === '') {
+        setDeleting(false);
+        setWordIndex((i) => (i + 1) % TYPING_WORDS.length);
+      } else setText(deleting ? word.slice(0, text.length - 1) : word.slice(0, text.length + 1));
+    }, delay);
+    return () => clearTimeout(t);
+  }, [text, deleting, wordIndex]);
+
+  return (
+    <span className="block min-h-[1.13em]" aria-hidden="true">
+      <span className="gemini-ink inline">{text}</span>
+      <span className="typing-caret" />
+    </span>
+  );
+}
+
 interface ActionDeckProps {
   scenarios: UiScenarioPreset[];
   activeScenarioId?: string;
@@ -82,6 +117,7 @@ export function ActionDeck({
           <h1 className="font-display text-[2.15rem] font-medium leading-[1.13] tracking-[-0.05em] sm:text-[3.5rem]">
             <span className="gemini-ink block">Hello there.</span>
             <span className="block text-[#3c4043]">What are you shopping for?</span>
+            <TypingWords />
           </h1>
           <p className="mt-4 max-w-lg text-[15px] leading-7 text-[#5f6368] sm:text-base">
             Ask CartLah to compare the full price, check ingredients, and find a better fit in Singapore.

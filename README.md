@@ -1,181 +1,236 @@
-# CartLah — Private AI Shopping Agent for Singapore
+<div align="center">
 
-## Run locally on macOS
+<img src="./public/cartlah-mark.svg" alt="CartLah logo" width="88" height="88" />
 
-Open [run.command](./.command/run.command) to start the app, then visit `http://localhost:5173`. Open [check.command](./.command/check.command) to run the typecheck and production build. Both scripts are in the `.command` folder and install dependencies with `npm ci` when needed. Node.js 22 or newer is required.
+# CartLah
 
-> **Current status:** Functional comparison and checkout **prototype**. The three preset scenarios use illustrative sample listings, not verified current retailer prices. Custom search returns offers only when Gemini grounding supplies a matching retailer citation and complete price/pack fields; otherwise it returns no offers. The checkout screen, Google Pay TEST button, AP2 mandate, and signed record demonstrate a local test flow. No merchant order is placed and no payment is captured. Confirm product details and final total on the retailer site before buying.
+### See the full cost before you choose.
 
-🚀 **Live Cloud Run App (`asia-southeast1`):** https://cartlah-747498597082.asia-southeast1.run.app  
-💻 **Public GitHub Repo:** https://github.com/Meaookung144/gcp-justbuildlah  
-📄 **License:** [MIT](./LICENSE) · 📋 **Submission & Pitch Kit:** [`docs/SUBMISSION_KIT.md`](./docs/SUBMISSION_KIT.md)
+**A private AI shopping agent for Singapore** that finds hidden shipping fees, shrinkflation and fine-print allergens across Shopee SG, Lazada SG, FairPrice and Amazon SG, without sending your personal details to the cloud.
 
-**CartLah** is a zero-PII AI shopping agent for Singapore that catches hidden shipping surcharges, shrinkflation, and fine-print allergens across **Shopee SG**, **Lazada SG**, **FairPrice**, and **Amazon SG**—using **Gemini 4**, **Managed Agents Linux Sandbox Verification**, **Cryptographic AP2 Mandates (HTTP 409 tamper defense)**, **WebMCP**, and **Google Pay TEST (SGD)**.
+<br />
 
----
+[![Live app](https://img.shields.io/badge/▶_Try_it_live-cartlah.cloud.run-1a73e8?style=for-the-badge)](https://cartlah.cloud.run)
 
-## How to Test in 15 Seconds (Zero Login, Incognito-Ready)
+<br />
 
-1. Open the live Cloud Run URL (or `http://localhost:8080` locally) in a fresh **Incognito** window—zero sign-in and zero API key prompt required.
-2. Click **`Pantry Restock · Oat Milk 6-Pack`** (*Flagship Trap Demo*) right above the fold. Watch the 5-stage pipeline strip run Gemini 4 discovery + live SSE Python verification:
-   - **Shopee SG** (`S$18.50` cheapest headline) → caught for **`Hidden +S$8.49 Shipping`** and **`50% Shrinkflation (3 × 1L)`** (`S$9.00/L`, `S$26.99` landed).
-   - **Lazada SG** (`S$21.90` headline) → **DISQUALIFIED** for hidden **`Allergen: Skimmed Cow's Milk Powder (3.5%)`**.
-   - **FairPrice** (`S$26.40` headline) → flagged for **`Extra Fees +S$5.98`** (`S$3.99` delivery + `S$1.99` small-order fee = `S$32.38` landed).
-   - **Amazon SG** (`S$27.90` *highest* headline − `S$2.00` voucher, free Prime SG) → crowned **`VERIFIED WINNER` at `S$25.90` landed (`S$4.32/L`)**.
-3. Click **`Approve & Checkout (S$25.90)`** to open the **AP2 Cryptographic Cart Mandate** modal:
-   - Click **`Simulate +S$5.00 Merchant Tamper`** → live backend returns **`HTTP 409 PAYMENT BLOCKED`** (`AP2_PRICE_TAMPER_DETECTED`) while preserving the single-use nonce for genuine checkout.
-   - Click **`Sign AP2 Mandate & Auto-Fill via WebMCP`** → watch 6 Singapore delivery fields auto-fill locally inside the browser DOM (`0 PII sent to cloud`) via `cartlah_fill_sg_checkout_form` + `cartlah_verify_checkout_total`, then complete with **Google Pay TEST (SGD)** or the 1-click **Incognito Test Wallet** to mint a signed AP2 receipt and inspect `/.well-known/ucp`.
+![Gemini 4](https://img.shields.io/badge/Gemini_4-8E75B2?style=flat-square&logo=googlegemini&logoColor=white)
+![Cloud Run](https://img.shields.io/badge/Cloud_Run-asia--southeast1-4285F4?style=flat-square&logo=googlecloud&logoColor=white)
+![Node 22](https://img.shields.io/badge/Node-22-339933?style=flat-square&logo=nodedotjs&logoColor=white)
+![React 19](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white)
+![Tailwind](https://img.shields.io/badge/Tailwind-4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)
+![License: MIT](https://img.shields.io/badge/License-MIT-34A853?style=flat-square)
 
----
+**[🌐 Live app](https://cartlah.cloud.run)** · **[🚀 Quickstart](#-quickstart)** · **[🧠 How it works](#-how-it-works)** · **[🔌 API](#-api)** · **[☁️ Deploy](#%EF%B8%8F-deploy-to-cloud-run)**
 
-## 1. Use of Gemini and Google Services
+<br />
 
-- **Quota-Safe Gemini 4 Model Routing (`server/geminiSearch.ts`):**
-  - **`gemini-4-hydrogen`** — fast Singapore shopping intent extraction with a 4.5s timeout cap (`CONFIG.models.intent`).
-  - **`gemini-4-neon` + Google Search Grounding (`googleSearch: {}`)** — custom search accepts only offers with complete price, pack, fee, and matching retailer citation fields. Preset cards remain labeled **Sample Data**.
-- **Gemini Managed Agents & Interactions API (`server/verifier.ts`):**
-  - Invokes **`client.interactions.create`** (`apiVersion: "v1beta"`, agent **`antigravity-preview-09-2026`**, `environment: "remote"`, 32s timeout cap) to execute a deterministic Python 3 cost, shrinkflation, and allergen audit script inside an isolated remote Google Linux sandbox, returning `interactionId` & `environmentId` directly into the UI Verification Trace.
-  - When offline or without `GEMINI_API_KEY`, falls back transparently to real local `python3` (`local-python3-verifier`, installed in the Docker image) and exact TypeScript parity (`deterministic-ts-parity`) labeled `deterministic_fallback`.
-- **Google Cloud Run (`asia-southeast1`) + Google Pay TEST (`SGD` / `SG`):**
-  - Single-container Node 22 (`node:22-slim` + `python3`) deployment on Cloud Run Singapore (`--allow-unauthenticated`, `--min-instances 1`, `--max-instances 5`, `/healthz` readiness probe, server-side secret isolation).
-  - Loads official `https://pay.google.com/gp/p/js/pay.js` in `TEST` mode (`currencyCode: "SGD"`, `countryCode: "SG"`) with an automatic **Incognito Test Wallet** fallback so Incognito judges always complete end-to-end checkout smoothly.
+<img src="./videos/cartlah-promo/assets/ui/landing.png" alt="CartLah home screen" width="100%" />
+
+</div>
 
 ---
 
-## 2. Technical Merit
+> [!NOTE]
+> **CartLah is a working prototype.** The three preset scenarios use illustrative sample listings, not current retailer prices. A custom search shows an offer only when Gemini grounding returns a matching retailer source with complete price and pack details; otherwise it shows none. Checkout and payment are test simulations: no retailer order is placed and no card is charged. Always confirm the final total on the retailer's site.
 
-- **3-Tier Privacy Boundary & Zero-PII Guarantee (`client/src/lib/vault.ts`, `server/privacy.ts`):**
-  - **Tier 1 (Cloud-Safe):** Allergies, dietary restrictions, max SGD budget, delivery days, unit-price/shrinkflation toggles — inspectable live inside **`Live Sanitized Cloud Payload Preview`** before sending.
-  - **Tier 2 (Browser `localStorage` Only):** Recipient name, `+65` SG mobile, HDB/condo block & street, unit `#`, 6-digit SG postal code, email, and delivery note — **strictly stripped** server-side by `sanitizeForCloud()` (key-pattern + inline SG regex redaction for emails, `+65` numbers, `#XX-XXX` units, NRIC, postal codes) so PII never touches Gemini or remote sandboxes.
-  - **Tier 3 (Human-Approved Local Injection):** Injected directly into the 6-field merchant checkout form via least-privilege **WebMCP** tools (`cartlah_fill_sg_checkout_form`, `cartlah_autofill_checkout_field`, `cartlah_verify_checkout_total`) only after explicit AP2 sign-off.
-- **Deterministic Closed-Loop Verification (`POST /api/shop/verify` SSE):**
-  - Streams structured Server-Sent Events (`phase`, `code`, `stdout`, `stderr`, `trap`, `result`, `done`) into the expandable **`How We Checked It · Live Verification Trace`** panel (showing live math stdout, exact generated Python code, 4 deterministic audit checks, trap audit, and grounding citations).
-- **Cryptographic AP2 Mandate & Anti-Tamper Enforcement (`server/ap2.ts`):**
-  - `POST /api/ap2/mandate` mints an **HMAC-SHA256** signed cart mandate binding `offerId`, merchant, `SHA-256 itemsHash`, exact `lockedTotalSgd`, single-use `nonce`, and a 5-minute (`300s`) TTL.
-  - `POST /api/ap2/complete` validates signature (`timingSafeEqual`), expiry (`410`), single-use nonce replay (`409 AP2_NONCE_REPLAY_DETECTED`), and exact total parity (`|presented - locked| >= 0.01` → **`409 AP2_PRICE_TAMPER_DETECTED`** without burning the nonce so legitimate checkout still succeeds after proving tamper defense).
+## ✨ Why CartLah
 
----
+The cheapest sticker price is often not the cheapest order. CartLah checks what you would actually pay.
 
-## 3. Execution
+| | Trap | What CartLah does |
+| :-: | :-- | :-- |
+| 🚚 | **Hidden shipping and fees** | Adds delivery, small-order and bulky-item fees to get the real landed total in SGD |
+| 📦 | **Shrinkflation** | Compares price per litre or per 100 g, so a smaller pack can't pass as a deal |
+| 🥛 | **Fine-print allergens** | Reads ingredient lists for hidden dairy, whey, fragrance and other aliases you've flagged |
+| 🔒 | **Personal data** | Keeps your name, phone, address and postal code in your browser; only safe preferences go to Gemini |
 
-- **Live 5-Stage Pipeline Attribution Strip:** `1. Private Vault` → `2. Gemini 4 Search` → `3. Sandbox Verifier` → `4. AP2 Sign-Off` → `5. WebMCP + GPay`, updating live with exact actor badges and wall-clock latency.
-- **3 Built-In Singapore Scenarios + Honest Custom Queries:**
-  1. **`Pantry Restock · Oat Milk 6-Pack`** (`pantry-restock`) → **Amazon SG** wins (`S$25.90` landed · `S$4.32/L`); catches Shopee `+S$8.49` shipping & 50% shrinkflation + Lazada hidden cow's milk powder.
-  2. **`Baby Sensitive Care · Laundry Refill`** (`baby-sensitive-care`) → **FairPrice** wins (`S$32.90` landed · `S$4.57/L`); catches Shopee 58% smaller refill + `S$7.90` bulky fee + Lazada synthetic parfum & MIT.
-  3. **`Plant Protein Restock · 2kg Tub`** (`protein-powder-sg`) → **Lazada SG** wins (`S$58.90` landed · `S$2.95/100g`); catches Shopee 908g shrinkflation + 9% overseas GST + FairPrice hidden whey blend.
-  - **Anti-Fabrication Custom Search:** Custom queries without live grounded retailer listings refuse to fabricate synthetic offers (verified by automated E2E test `2c`).
-- **All 6 Production Endpoints (Single Container on `:8080`):**
-  - `GET /api/health` (and container-internal `/healthz`) — Cloud Run health & active model metadata
-  - `GET /.well-known/ucp` — Universal Commerce Protocol (`UCP 2026-01`) capability manifest
-  - `POST /api/shop/search` — Tier-1 PII sanitization + Gemini 4 search & grounding
-  - `POST /api/shop/verify` — SSE streaming Managed Agents / Python 3 deterministic audit
-  - `POST /api/ap2/mandate` — Cryptographic HMAC-SHA256 mandate creation (5-min TTL)
-  - `POST /api/ap2/complete` — Signature, tamper (`409`), expiry (`410`), and replay (`409`) enforcement + signed AP2 receipt
+## 🎬 Try it in 15 seconds
 
----
+No login and no API key needed. It works in an Incognito window.
 
-## 4. Wow Factor
+1. Open **[cartlah.cloud.run](https://cartlah.cloud.run)**.
+2. Pick **Find lactose-free oat milk for less**.
+3. Watch CartLah compare four shops and check each one:
 
-- **Double Trap-Catching + Live HTTP 409 Cryptographic Tamper Block:** Watch the *highest* headline sticker (`Amazon SG S$27.90`) beat a `S$18.50` Shopee trap and disqualify a `S$21.90` Lazada allergen trap in a live streaming Python audit—then click **`Simulate +S$5.00 Merchant Tamper`** inside the AP2 modal to watch cryptographic verification halt a rogue checkout surge with **`HTTP 409 PAYMENT BLOCKED`** before a cent is charged, followed by local 6-field WebMCP auto-fill and a signed AP2 receipt.
+| Shop | Sticker | What it found | Result |
+| :-- | --: | :-- | :-: |
+| Shopee SG | S$18.50 | +S$8.49 shipping and a pack half the size (3 × 1 L) | ⚠️ S$26.99 landed |
+| Lazada SG | S$21.90 | Skimmed cow's milk powder in the ingredients | ❌ Disqualified |
+| FairPrice | S$26.40 | +S$5.98 in delivery and small-order fees | ⚠️ S$32.38 landed |
+| **Amazon SG** | S$27.90 | S$2.00 voucher, free delivery | ✅ **S$25.90 · S$4.32/L** |
 
----
+The highest sticker price wins. Open **How we checked** to see the verification steps, the code that ran and its output.
 
-## Repository Structure
+## 🧠 How it works
 
-```text
-gcp-justbuildlah/
-├── LICENSE                         # MIT License (mandatory OSI open-source root file)
-├── README.md                       # Judging-aligned overview & quickstart
-├── .env.example                    # Environment template (zero secrets)
-├── Dockerfile                      # Multi-stage Node 22 + Python 3 single-container build (:8080)
-├── .dockerignore                   # Keeps Cloud Build context clean & secret-free
-├── deploy.sh                       # 1-command Cloud Run deploy (asia-southeast1, public)
-├── cloudbuild.yaml                 # Google Cloud Build -> Artifact Registry -> Cloud Run CI/CD
-├── package.json                    # Unified ESM scripts: dev, build, start, typecheck, verify:e2e
-├── shared/
-│   └── types.ts                    # Shared TypeScript contract across server & client
-├── server/
-│   ├── index.ts                    # Express 5 API + SSE + static dist/client SPA hosting
-│   ├── config.ts                   # Env config, quota-safe Gemini 4 model IDs, timeouts
-│   ├── privacy.ts                  # Strict Tier-2 PII stripper + inline SG regex redaction
-│   ├── scenarios.ts                # 3 SG benchmark scenarios + custom query generator
-│   ├── geminiSearch.ts             # gemini-4-hydrogen intent + gemini-4-neon Search Grounding
-│   ├── verifier.ts                 # Managed Agents v1beta remote sandbox + Python 3/TS parity
-│   ├── ap2.ts                      # HMAC-SHA256 AP2 mandates, 409 tamper & replay protection
-│   └── ucp.ts                      # /.well-known/ucp capability manifest builder
-├── client/src/
-│   ├── App.tsx                     # End-to-end 5-stage CartLah orchestrator
-│   ├── components/                 # Navbar, PipelineStrip, ActionDeck, VaultDrawer,
-│   │                               # ComparisonMatrix, VerificationTrace, AP2MandateModal,
-│   │                               # WebMcpCheckoutStage, ReceiptView, Footer
-│   └── lib/                        # api.ts, vault.ts, webmcp.ts, gpay.ts, types.ts
-├── scripts/
-│   └── verify-e2e.mjs              # Zero-dependency Node 22 E2E test suite (10 checks)
-└── docs/
-    └── SUBMISSION_KIT.md           # Gavel submission copy, 2:50 video script & Incognito audit
+```mermaid
+flowchart LR
+    A["🔒 Private Vault<br/><sub>browser only</sub>"] -->|safe preferences| B["🔍 Gemini 4 Search<br/><sub>grounded offers</sub>"]
+    B --> C["🧪 Verifier<br/><sub>Python cost and allergen audit</sub>"]
+    C --> D["📊 Comparison<br/><sub>landed cost and unit price</sub>"]
+    D --> E["✍️ AP2 Mandate<br/><sub>signed, tamper-proof total</sub>"]
 ```
 
----
+<details>
+<summary><b>🔒 Three-tier privacy boundary</b></summary>
 
-## Local Development & Verification
+<br />
 
-### Prerequisites
-- Node.js `>= 22.0.0` (and optional `python3` for local deterministic Python verification)
-- Optional: `GEMINI_API_KEY` for live Gemini 4 + Managed Agents remote sandbox (runs cleanly in verified snapshot + local Python fallback mode without a key)
+| Tier | What | Where it goes |
+| :-- | :-- | :-- |
+| **1 · Cloud-safe** | Allergies, diet, budget, delivery days, unit-price preferences | Sent to Gemini (you can preview the exact payload) |
+| **2 · Browser only** | Name, +65 mobile, block, unit, postal code, email, delivery note | `localStorage` only; also stripped on the server by `sanitizeForCloud()` |
+| **3 · Local fill** | Checkout form fields | Filled in the browser only after you approve |
 
-### Quickstart
+The server-side sanitizer removes PII by key and with Singapore-specific patterns (emails, +65 numbers, `#XX-XXX` units, NRIC, postal codes) as a second line of defence.
+
+</details>
+
+<details>
+<summary><b>🔍 Gemini 4 search and grounding</b></summary>
+
+<br />
+
+- **`gemini-4-hydrogen`** turns your question into a structured shopping intent (4.5 s timeout).
+- **`gemini-4-neon` with Google Search grounding** finds offers. An offer is kept only if it has a matching retailer citation and complete price, pack and fee fields. CartLah never invents an offer.
+
+Model IDs can be changed with environment variables (see `server/config.ts`).
+
+</details>
+
+<details>
+<summary><b>🧪 Deterministic verification</b></summary>
+
+<br />
+
+`POST /api/shop/verify` streams Server-Sent Events (`phase`, `code`, `stdout`, `stderr`, `trap`, `result`, `done`) while a Python script computes landed cost, unit price, shrinkflation and allergen matches.
+
+- With `GEMINI_API_KEY`, it runs in a remote Google Linux sandbox through the Gemini Managed Agents Interactions API (`v1beta`).
+- Without a key, it falls back to local `python3`, then to an exact TypeScript port, and labels the result as a fallback.
+
+</details>
+
+<details>
+<summary><b>✍️ AP2 cart mandates</b></summary>
+
+<br />
+
+- `POST /api/ap2/mandate` signs a mandate with **HMAC-SHA256** that binds the offer, merchant, a SHA-256 hash of the items, the locked SGD total and a single-use nonce. It expires after 5 minutes.
+- `POST /api/ap2/complete` checks the signature (constant-time), expiry (**410**), nonce replay (**409** `AP2_NONCE_REPLAY_DETECTED`) and total (**409** `AP2_PRICE_TAMPER_DETECTED` if the price moves by S$0.01 or more). A tamper attempt does not use up the nonce, so the genuine checkout can still go through.
+
+</details>
+
+## 🧺 Built-in scenarios
+
+| Scenario | Winner | Traps caught |
+| :-- | :-- | :-- |
+| 🥛 **Oat milk 6-pack** | Amazon SG · S$25.90 · S$4.32/L | Shopee +S$8.49 shipping and 50% smaller pack · Lazada hidden milk powder |
+| 👶 **Baby laundry refill** | FairPrice · S$32.90 · S$4.57/L | Shopee 58% smaller refill and S$7.90 bulky fee · Lazada synthetic fragrance and MIT |
+| 💪 **Plant protein 2 kg tub** | Lazada SG · S$58.90 · S$2.95/100 g | Shopee 908 g pack and 9% overseas GST · FairPrice hidden whey |
+
+> Preset scenarios use sample data and are labelled as such in the app.
+
+## 🚀 Quickstart
+
+**Requirements:** Node.js 22 or newer. `python3` is optional (used for local verification).
+
 ```bash
-cp .env.example .env
-# Optional: add GEMINI_API_KEY inside .env (NEVER commit .env!)
-npm install
+git clone https://github.com/Meaookung144/gcp-justbuildlah.git
+```
+
+```bash
+cd gcp-justbuildlah && cp .env.example .env && npm install
+```
+
+```bash
 npm run dev
 ```
 
-### Neon chat history
+| | URL |
+| :-- | :-- |
+| 🖥️ App (Vite) | http://localhost:5173 |
+| ⚙️ API (Express) | http://localhost:8080 |
 
-Create a Neon Postgres database, copy its **pooled** connection string with `sslmode=require`, and set `DATABASE_URL` in `.env`. The server creates `chat_history` and its index on the first history request. Previous shopping searches and verification results appear under **History** and can be reopened after a reload. The private preference vault, checkout fields, payment tokens, and receipts are not saved in chat history. History is tied to an anonymous browser ID in local storage, so it does not sync across browsers or devices.
+On macOS you can also double-click [`Start CartLah.command`](./Start%20CartLah.command), or use the scripts in [`.command/`](./.command): `run`, `dev`, `check` and `deploy`.
 
-For Cloud Run, create a Google Secret Manager secret named `neon-database-url` containing the connection string, then run `./deploy.sh`. The deploy script mounts it as server-side `DATABASE_URL`. Without `DATABASE_URL`, shopping still works and History displays a setup message.
+### Environment variables
 
-- Frontend (Vite dev server): `http://localhost:5173`
-- Backend (Express API + SSE): `http://localhost:8080`
+| Variable | Required | Purpose |
+| :-- | :-: | :-- |
+| `GEMINI_API_KEY` | – | Live Gemini search and the remote sandbox. Without it, CartLah uses sample data and local verification. |
+| `AP2_HMAC_SECRET` | – | Secret for signing mandates. If unset, a random one is created at startup. |
+| `DATABASE_URL` | – | Neon Postgres pooled URL (`sslmode=require`) for search history. |
+| `GEMINI_MODEL_FAST` / `GEMINI_MODEL_REASON` | – | Override the default model IDs. |
+| `PORT` | – | Defaults to `8080`. |
 
-### Typecheck, Production Build & Automated E2E Verification
+> [!WARNING]
+> Keep keys on the server. Never commit `.env`, and never give a secret a `VITE_` prefix.
+
+### Search history (optional)
+
+Set `DATABASE_URL` to a Neon pooled connection string. The server creates the `chat_history` table on first use. History is tied to an anonymous browser ID and stores searches and results only. Your vault, checkout details and payment tokens are never saved.
+
+### Check and test
+
 ```bash
-npm run typecheck
-npm run build
-npm start
+npm run typecheck && npm run build
+```
 
-# In a second terminal (runs all 10 endpoint, PII, anti-fabrication, SSE, tamper 409 & replay checks)
+```bash
+npm start
+```
+
+Then, in a second terminal, run the end-to-end checks (endpoints, PII stripping, no invented offers, SSE, tamper and replay):
+
+```bash
 npm run verify:e2e
 ```
 
-### Local Docker Container Test (Mirrors Cloud Run `:8080`)
+### Docker
+
 ```bash
-docker build -t cartlah .
-docker run --rm -p 8080:8080 --env-file .env cartlah
+docker build -t cartlah . && docker run --rm -p 8080:8080 --env-file .env cartlah
 ```
 
----
+## 🔌 API
 
-## Deploy with Google Cloud Build CI -> Cloud Run (`asia-southeast1`)
+| Method | Endpoint | Description |
+| :-: | :-- | :-- |
+| `GET` | `/api/health` | Health check and active models |
+| `GET` | `/.well-known/ucp` | Universal Commerce Protocol capability manifest |
+| `POST` | `/api/shop/search` | Sanitize preferences, then search with Gemini |
+| `POST` | `/api/shop/verify` | Stream the verification audit (SSE) |
+| `POST` | `/api/ap2/mandate` | Create a signed cart mandate (5-minute TTL) |
+| `POST` | `/api/ap2/complete` | Check signature, tamper, expiry and replay; return a signed receipt |
+| `GET` · `POST` | `/api/history` · `/api/history/:id` | List, save and load search history |
 
-CartLah uses **Google Cloud Build CI (`cloudbuild.yaml`)** as its first-class CI/CD pipeline: every deploy automatically runs `npm ci` → `npm run typecheck` → `npm run build` → client secret-leak check → **live 10-check E2E gate** (`scripts/verify-e2e.mjs`) → multi-stage Docker build & Artifact Registry push (`asia-southeast1`) → public Cloud Run deploy (`--allow-unauthenticated`, `--min-instances 1`) → live `/`, `/api/health` + `/.well-known/ucp` smoke verification.
+## ☁️ Deploy to Cloud Run
+
+`deploy.sh` runs the full pipeline through Cloud Build ([`cloudbuild.yaml`](./cloudbuild.yaml)):
+
+`npm ci` → typecheck → build → secret-leak check → E2E checks → Docker build → Artifact Registry → Cloud Run (`asia-southeast1`) → live smoke test
 
 ```bash
-# 1. Authenticate with Google Cloud CLI and select your project
-gcloud auth login
-gcloud config set project <YOUR_GCP_PROJECT_ID>
+gcloud auth login && gcloud config set project <YOUR_GCP_PROJECT_ID>
+```
 
-# 2. Store GEMINI_API_KEY securely in Cloud Secret Manager (recommended — never commit keys)
+```bash
 printf '%s' "$GEMINI_API_KEY" | gcloud secrets create gemini-api-key --data-file=-
+```
 
-# 3. One-command Google Cloud Build CI -> Cloud Run deploy (enables APIs, AR repo, IAM, runs CI & live E2E)
+```bash
 ./deploy.sh
 ```
 
-### Continuous GitHub → Google Cloud Build CI Trigger (`main`)
-Connect this repository in Cloud Build, then create an automated push-to-`main` trigger:
+For history on Cloud Run, also create a Secret Manager secret named `neon-database-url`; `deploy.sh` mounts it as `DATABASE_URL`.
+
+<details>
+<summary><b>Deploy automatically on every push to <code>main</code></b></summary>
+
+<br />
+
 ```bash
 gcloud builds triggers create github \
   --name="cartlah-main-ci" \
@@ -186,8 +241,46 @@ gcloud builds triggers create github \
   --region="asia-southeast1"
 ```
 
-Or run Cloud Build manually without `deploy.sh`:
+Or run Cloud Build by hand:
+
 ```bash
-gcloud builds submit --config=cloudbuild.yaml \
-  --substitutions=_REGION=asia-southeast1,_SERVICE=cartlah,_AR_REPO=cartlah
+gcloud builds submit --config=cloudbuild.yaml --substitutions=_REGION=asia-southeast1,_SERVICE=cartlah,_AR_REPO=cartlah
 ```
+
+</details>
+
+## 🗂️ Project structure
+
+```text
+gcp-justbuildlah/
+├── client/src/
+│   ├── App.tsx                 # Main app flow
+│   ├── components/             # ActionDeck, ComparisonMatrix, VerificationTrace,
+│   │                           # HowWeChecked, VaultDrawer, HistorySidebar, …
+│   └── lib/                    # api, vault, history, humanize, types
+├── server/
+│   ├── index.ts                # Express 5 API, SSE and static hosting
+│   ├── geminiSearch.ts         # Intent extraction and grounded search
+│   ├── verifier.ts             # Managed Agents sandbox with Python/TS fallback
+│   ├── privacy.ts              # PII sanitizer
+│   ├── ap2.ts                  # HMAC mandates, tamper and replay protection
+│   ├── ucp.ts                  # /.well-known/ucp manifest
+│   ├── history.ts              # Neon Postgres history
+│   ├── scenarios.ts            # Preset Singapore scenarios
+│   └── config.ts               # Env config, models and timeouts
+├── shared/types.ts             # Types shared by client and server
+├── scripts/verify-e2e.mjs      # End-to-end checks
+├── videos/cartlah-promo/       # Promo video (HyperFrames)
+├── Dockerfile · cloudbuild.yaml · deploy.sh
+└── docs/SUBMISSION_KIT.md      # Hackathon submission notes
+```
+
+---
+
+<div align="center">
+
+Built for **JustBuildLah with Gemini 4** · Singapore · December 2026
+
+**[cartlah.cloud.run](https://cartlah.cloud.run)** · [GitHub](https://github.com/Meaookung144/gcp-justbuildlah) · [MIT License](./LICENSE)
+
+</div>
