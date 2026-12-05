@@ -22,6 +22,10 @@ This `context/` folder contains all extracted rules, judging criteria, prize bre
 | [07-gemini4-apis-and-cloud-run-reference.md](./07-gemini4-apis-and-cloud-run-reference.md) | Verified Gemini 4 model routing (`hydrogen`/`neon`/`carbon`/`live`), Managed Agents Interactions API (`v1beta`) code snippets, verification patterns, and `asia-southeast1` Cloud Run deploy commands. |
 | [08-winning-ideas-and-strategy.md](./08-winning-ideas-and-strategy.md) | Top 5 podium-caliber project proposals mapped to the 4 criteria, judge panel, blacklist compliance, and 2-award strategy, plus today's sprint schedule. |
 | [09-deep-judging-criteria-scorecard.md](./09-deep-judging-criteria-scorecard.md) | Deep operational rubric (Fail vs. Average vs. Podium-Winner) for all 4 judging criteria, Gavel pairwise mechanics, judge-by-judge lens (Prelims + Finals), and pre-ship 40-point scorecard. |
+| [10-scout-verdict.md](./10-scout-verdict.md) | Idea & Strategy Scout's ranked stress-test of all 5 candidates + 2 wildcards (including `ShipGate`), trap checks, and final top picks by track. |
+| [11-tech-blueprint.md](./11-tech-blueprint.md) | Copy-paste technical blueprint for Stack A (Managed Agents + Gemini 4), Stack B (Gemini Audio / Live API), single-container Cloud Run `asia-southeast1` deploy, and `$50` quota guardrails. |
+| [12-builder-scaffold-plan.md](./12-builder-scaffold-plan.md) | 4-hour reusable full-stack scaffold & UX plan (Vite + React + Express single container, 1-Click Sample Demo, Pipeline Strip, Verification Trace, Human Approval Gate). |
+| [13-demo-hooks-and-pitch.md](./13-demo-hooks-and-pitch.md) | 0:00–0:10 hooks, 2:50 demo video beat sheets, Gavel pairwise submission templates, and 4:00 PM Open Mic / 5:00 PM Finals stage pitch playbook. |
 
 ---
 
