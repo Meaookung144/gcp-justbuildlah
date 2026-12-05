@@ -1,4 +1,4 @@
-import { AlertCircle, Ban, CheckCircle2, ChevronDown, ExternalLink, Sparkles } from 'lucide-react';
+import { AlertCircle, Ban, CheckCircle2, ChevronDown, ExternalLink, Loader2, ShieldCheck, Sparkles } from 'lucide-react';
 import type { SgPlatform, UiProductOffer } from '../lib/types';
 import { bestPickReason, formatSgd, trapExplanation, trapTitle } from '../lib/humanize';
 import { ShopLogo } from './ShopLogo';
@@ -9,13 +9,24 @@ interface ComparisonMatrixProps {
   verifying: boolean;
   winnerOfferId?: string;
   totalSavingsSgd?: number;
+  /** Starts the AP2 mandate → WebMCP auto-fill → Google Pay TEST checkout for an offer. */
+  onApproveOffer?: (offer: UiProductOffer) => void;
+  creatingMandateOfferId?: string | null;
 }
 
 function storeLinkLabel(platform: SgPlatform) {
   return `View on ${platform.replace(/ SG$/, '')}`;
 }
 
-export function ComparisonMatrix({ offers, loading, verifying, winnerOfferId, totalSavingsSgd }: ComparisonMatrixProps) {
+export function ComparisonMatrix({
+  offers,
+  loading,
+  verifying,
+  winnerOfferId,
+  totalSavingsSgd,
+  onApproveOffer,
+  creatingMandateOfferId,
+}: ComparisonMatrixProps) {
   if (loading) {
     return (
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-busy="true" aria-label="Loading offers">
@@ -41,6 +52,28 @@ export function ComparisonMatrix({ offers, loading, verifying, winnerOfferId, to
   });
   const winner = sorted.find(isWinner);
   const savings = totalSavingsSgd ?? winner?.verifiedSavingsSgd;
+  const mandateBusy = Boolean(creatingMandateOfferId);
+
+  const renderApproveButton = (offer: UiProductOffer, variant: 'hero' | 'card') => {
+    if (!onApproveOffer || offer.disqualified) return null;
+    const creating = creatingMandateOfferId === offer.id;
+    const base =
+      variant === 'hero'
+        ? 'h-11 px-6 bg-[#0b57d0] text-white hover:bg-[#0842a0]'
+        : 'h-10 w-full bg-[#0b57d0] text-white hover:bg-[#0842a0]';
+    return (
+      <button
+        type="button"
+        data-testid={`approve-checkout-${offer.platform.toLowerCase().replace(/\s+/g, '-')}`}
+        disabled={verifying || mandateBusy}
+        onClick={() => onApproveOffer(offer)}
+        className={`inline-flex shrink-0 items-center justify-center gap-2 rounded-full text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:bg-[#e8eaed] disabled:text-[#9aa0a6] ${base}`}
+      >
+        {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+        {creating ? 'Signing mandate…' : `Approve & Checkout (${formatSgd(offer.landedTotalSgd)})`}
+      </button>
+    );
+  };
 
   return (
     <div className="space-y-4" data-testid="comparison-matrix">
@@ -61,12 +94,19 @@ export function ComparisonMatrix({ offers, loading, verifying, winnerOfferId, to
                 {bestPickReason(winner, offers, savings)}
               </p>
             </div>
-            {winner.sourceUrl && (
-              <a href={winner.sourceUrl} target="_blank" rel="noreferrer"
-                className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-[#0b57d0] px-6 text-sm font-medium text-white transition-colors hover:bg-[#0842a0]">
-                {storeLinkLabel(winner.platform)} <ExternalLink className="h-4 w-4" />
-              </a>
-            )}
+            <div className="flex shrink-0 flex-col gap-2 sm:items-end">
+              {renderApproveButton(winner, 'hero')}
+              {winner.sourceUrl && (
+                <a href={winner.sourceUrl} target="_blank" rel="noreferrer"
+                  className={`inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-full px-6 text-sm font-medium transition-colors ${
+                    onApproveOffer && !winner.disqualified
+                      ? 'border border-[#c4c7c5] bg-white text-[#0b57d0] hover:bg-[#f0f4f9]'
+                      : 'bg-[#0b57d0] text-white hover:bg-[#0842a0]'
+                  }`}>
+                  {storeLinkLabel(winner.platform)} <ExternalLink className="h-4 w-4" />
+                </a>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -151,11 +191,12 @@ export function ComparisonMatrix({ offers, loading, verifying, winnerOfferId, to
                 )}
               </details>
 
-              <div className="mt-auto pt-4">
+              <div className="mt-auto space-y-2 pt-4">
+                {renderApproveButton(offer, 'card')}
                 {offer.sourceUrl ? (
                   <a href={offer.sourceUrl} target="_blank" rel="noreferrer"
                     className={`flex h-10 w-full items-center justify-center gap-2 rounded-full text-sm font-medium transition-colors ${
-                      best ? 'bg-[#0b57d0] text-white hover:bg-[#0842a0]' : 'border border-[#c4c7c5] text-[#0b57d0] hover:bg-[#f0f4f9]'
+                      best && !(onApproveOffer && !offer.disqualified) ? 'bg-[#0b57d0] text-white hover:bg-[#0842a0]' : 'border border-[#c4c7c5] text-[#0b57d0] hover:bg-[#f0f4f9]'
                     }`}>
                     {storeLinkLabel(offer.platform)} <ExternalLink className="h-3.5 w-3.5" />
                   </a>

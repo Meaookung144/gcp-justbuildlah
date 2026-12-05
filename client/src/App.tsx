@@ -9,6 +9,9 @@ import { HistorySidebar } from './components/HistorySidebar';
 import { ComparisonMatrix } from './components/ComparisonMatrix';
 import { HowWeChecked, ProgressSteps } from './components/HowWeChecked';
 import { VerificationTrace } from './components/VerificationTrace';
+import { AP2MandateModal } from './components/AP2MandateModal';
+import { WebMcpCheckoutStage } from './components/WebMcpCheckoutStage';
+import { ReceiptView } from './components/ReceiptView';
 import {
   type PrivateVaultState,
   buildCloudSafePayload,
@@ -18,17 +21,26 @@ import {
   saveVaultToStorage,
 } from './lib/vault';
 import {
+  type UiAp2Mandate,
+  type UiAp2Receipt,
   type UiProductOffer,
   type UiScenarioPreset,
   type UiSearchResponse,
+  type UiTamperRejection,
   type UiVerificationState,
 } from './lib/types';
 import {
+  completeAp2Checkout,
   mapOfferToUi,
+  requestAp2Mandate,
   searchShopOffers,
   streamShopVerification,
 } from './lib/api';
+import { type GooglePayTokenPayload, createIncognitoTestWalletToken } from './lib/gpay';
+import { type SgCheckoutFormFields, type WebMcpAuditEntry, detectWebMcpMode } from './lib/webmcp';
 import { listChatHistory, loadChatHistory, saveChatHistory, type HistoryItem } from './lib/history';
+
+type ActiveView = 'discover' | 'checkout' | 'receipt';
 
 const INITIAL_TRACE: UiVerificationState = {
   status: 'idle',
@@ -60,6 +72,21 @@ export default function App() {
 
   // Stage 3: Verification SSE Trace
   const [trace, setTrace] = useState<UiVerificationState>(INITIAL_TRACE);
+
+  // Stage 4: AP2 Cryptographic Mandate Modal + Tamper Demo
+  const [selectedOffer, setSelectedOffer] = useState<UiProductOffer | null>(null);
+  const [creatingMandateOfferId, setCreatingMandateOfferId] = useState<string | null>(null);
+  const [mandate, setMandate] = useState<UiAp2Mandate | null>(null);
+  const [ap2ModalOpen, setAp2ModalOpen] = useState(false);
+  const [isTestingTamper, setIsTestingTamper] = useState(false);
+  const [tamperRejection, setTamperRejection] = useState<UiTamperRejection | null>(null);
+
+  // Stage 5: WebMCP Auto-Fill + Google Pay TEST + Receipt
+  const [activeView, setActiveView] = useState<ActiveView>('discover');
+  const [isSubmittingPayment, setIsSubmittingPayment] = useState(false);
+  const [receipt, setReceipt] = useState<UiAp2Receipt | null>(null);
+  const [finalAuditLog, setFinalAuditLog] = useState<WebMcpAuditEntry[]>([]);
+  const mandateReqIdRef = useRef(0);
 
   // Abort controller & generation counters for in-flight search/verify SSE requests
   const runAbortRef = useRef<AbortController | null>(null);
@@ -305,6 +332,7 @@ export default function App() {
     savedVerificationRef.current = null;
 
     setErrorBanner(null);
+    resetCheckoutState();
     setQuery(targetQuery);
     setActiveScenarioId(scenarioId);
     setSearchLoading(true);
@@ -395,9 +423,124 @@ export default function App() {
     }
   };
 
+  // Stage 4: Create Cryptographic AP2 Mandate and open sign-off modal
+  const handleApproveOffer = async (offer: UiProductOffer) => {
+    const reqId = ++mandateReqIdRef.current;
+    setErrorBanner(null);
+    setTamperRejection(null);
+    setSelectedOffer(offer);
+    setCreatingMandateOfferId(offer.id);
+
+    try {
+      const signedMandate = await requestAp2Mandate(offer, trace.verificationId);
+      if (mandateReqIdRef.current !== reqId) return;
+      setMandate(signedMandate);
+      setAp2ModalOpen(true);
+    } catch (err) {
+      if (mandateReqIdRef.current !== reqId) return;
+      setErrorBanner(err instanceof Error ? err.message : 'Failed to create AP2 Mandate');
+    } finally {
+      if (mandateReqIdRef.current === reqId) {
+        setCreatingMandateOfferId(null);
+      }
+    }
+  };
+
+  const localDeliveryFields = (): SgCheckoutFormFields => ({
+    recipientName: vault.tier2LocalOnly.fullName,
+    mobileSg: vault.tier2LocalOnly.mobileSg,
+    blockStreet: vault.tier2LocalOnly.blockAndStreet,
+    unitNumber: vault.tier2LocalOnly.unitNumber,
+    postalCodeSg: vault.tier2LocalOnly.postalCodeSg,
+    deliveryNote: vault.tier2LocalOnly.deliveryNote,
+  });
+
+  // 1-Click +S$5.00 Tamper Proof inside AP2 Modal
+  const handleSimulateTamper = async (driftSgd: number) => {
+    if (!mandate) return;
+    setIsTestingTamper(true);
+    setTamperRejection(null);
+
+    try {
+      const tamperedTotal = Number((mandate.lockedTotalSgd + driftSgd).toFixed(2));
+      const outcome = await completeAp2Checkout({
+        mandate,
+        presentedTotalSgd: tamperedTotal,
+        payment: createIncognitoTestWalletToken(tamperedTotal),
+        webMcpMode: detectWebMcpMode(),
+        webMcpAuditLog: [],
+        deliveryFields: localDeliveryFields(),
+      });
+      if (!outcome.ok) setTamperRejection(outcome.tamper);
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : 'Tamper simulation error');
+    } finally {
+      setIsTestingTamper(false);
+    }
+  };
+
+  // Proceed from AP2 Modal into Stage 5 WebMCP auto-fill + Google Pay TEST
+  const handleProceedToCheckout = () => {
+    setAp2ModalOpen(false);
+    setTamperRejection(null);
+    setActiveView('checkout');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Stage 5: Final Payment Completion -> Signed AP2 Receipt (or HTTP 409 if tamper toggle armed)
+  const handleCompletePayment = async (
+    paymentToken: GooglePayTokenPayload,
+    presentedTotalSgd: number,
+    auditLog: WebMcpAuditEntry[],
+    deliveryFields: SgCheckoutFormFields,
+  ) => {
+    if (!mandate) return;
+    setIsSubmittingPayment(true);
+    setTamperRejection(null);
+    setErrorBanner(null);
+
+    try {
+      const outcome = await completeAp2Checkout({
+        mandate,
+        presentedTotalSgd,
+        payment: paymentToken,
+        webMcpMode: detectWebMcpMode(),
+        webMcpAuditLog: auditLog,
+        deliveryFields,
+      });
+
+      if (!outcome.ok) {
+        setTamperRejection(outcome.tamper);
+        return;
+      }
+
+      setFinalAuditLog(auditLog);
+      setReceipt(outcome.receipt);
+      setActiveView('receipt');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : 'Payment authorization error');
+    } finally {
+      setIsSubmittingPayment(false);
+    }
+  };
+
+  const resetCheckoutState = () => {
+    mandateReqIdRef.current += 1;
+    setActiveView('discover');
+    setSelectedOffer(null);
+    setCreatingMandateOfferId(null);
+    setMandate(null);
+    setAp2ModalOpen(false);
+    setTamperRejection(null);
+    setReceipt(null);
+    setFinalAuditLog([]);
+  };
+
   const handleResetHome = () => {
     runAbortRef.current?.abort();
     searchRunIdRef.current += 1;
+    resetCheckoutState();
     setSearchLoading(false);
     setSearchResult(null);
     setOffers([]);
@@ -445,7 +588,7 @@ export default function App() {
   return (
     <div className="flex min-h-screen flex-col">
       <Navbar
-        activeView="discover"
+        activeView={activeView}
         activeConstraintsCount={countActiveConstraints(vault)}
         historyOpen={historyOpen}
         historyCount={historyItems.length}
@@ -493,7 +636,25 @@ export default function App() {
               </div>
             )}
 
-            {!query ? (
+            {activeView === 'checkout' && selectedOffer && mandate ? (
+              <WebMcpCheckoutStage
+                offer={selectedOffer}
+                mandate={mandate}
+                vault={vault}
+                isSubmittingPayment={isSubmittingPayment}
+                tamperRejection={tamperRejection}
+                onCompletePayment={(payment, presentedTotalSgd, auditLog, fields) =>
+                  void handleCompletePayment(payment, presentedTotalSgd, auditLog, fields)
+                }
+                onClearTamper={() => setTamperRejection(null)}
+                onBackToMatrix={() => {
+                  setTamperRejection(null);
+                  setActiveView('discover');
+                }}
+              />
+            ) : activeView === 'receipt' && receipt ? (
+              <ReceiptView receipt={receipt} webMcpAuditLog={finalAuditLog} onResetScenario={handleResetHome} />
+            ) : !query ? (
               <ActionDeck
                 scenarios={scenarios}
                 activeScenarioId={activeScenarioId}
@@ -568,6 +729,8 @@ export default function App() {
                       verifying={trace.status === 'streaming'}
                       winnerOfferId={trace.winnerOfferId}
                       totalSavingsSgd={trace.totalSavingsSgd}
+                      onApproveOffer={(offer) => void handleApproveOffer(offer)}
+                      creatingMandateOfferId={creatingMandateOfferId}
                     />
 
                     {!searchLoading && searchResult && offers.length === 0 && (
@@ -672,6 +835,20 @@ export default function App() {
           void runSearchAndVerify(question);
         }}
         isBusy={searchLoading || trace.status === 'streaming'}
+      />
+
+      {/* AP2 Cryptographic Cart Mandate Sign-Off Modal + 1-Click +S$5 Tamper Demo */}
+      <AP2MandateModal
+        open={ap2ModalOpen}
+        mandate={mandate}
+        tamperRejection={tamperRejection}
+        isTestingTamper={isTestingTamper}
+        onSimulateTamper={(drift) => void handleSimulateTamper(drift)}
+        onProceedToCheckout={handleProceedToCheckout}
+        onClose={() => {
+          setAp2ModalOpen(false);
+          setTamperRejection(null);
+        }}
       />
     </div>
   );

@@ -1,4 +1,10 @@
 import type {
+  AP2CompleteRequest,
+  AP2CompleteSuccessResponse,
+  AP2ErrorRejectionResponse,
+  AP2Mandate,
+  AP2MandateRequest,
+  AP2TamperRejectionResponse,
   ProductOffer,
   SafePreferences,
   ScenarioPreset,
@@ -7,15 +13,21 @@ import type {
   ShopVerifyRequest,
   TrapCaught,
   VerificationEvent,
+  WebMCPAuditEntry,
 } from '@shared/types';
 import type {
   TrapSeverity,
+  UiAp2Mandate,
+  UiAp2Receipt,
   UiCitation,
   UiProductOffer,
   UiScenarioPreset,
   UiSearchResponse,
+  UiTamperRejection,
   UiTrap,
 } from './types';
+import type { GooglePayTokenPayload } from './gpay';
+import type { SgCheckoutFormFields, WebMcpAuditEntry, WebMcpMode } from './webmcp';
 
 function mapSeverity(sev: TrapCaught['severity']): TrapSeverity {
   if (sev === 'critical') return 'critical';
@@ -80,6 +92,24 @@ export function mapScenarioToUi(preset: ScenarioPreset, index: number): UiScenar
     trapPreview: `Target Winner: ${preset.expectedWinnerPlatform} · Budget ≤ S$${preset.defaultSafePreferences.maxBudgetSgd}`,
     defaultSafePreferences: preset.defaultSafePreferences,
     recommended: index === 0,
+  };
+}
+
+export function mapMandateToUi(mandate: AP2Mandate): UiAp2Mandate {
+  return {
+    mandateId: mandate.mandateId,
+    offerId: mandate.offerId,
+    platform: mandate.platform,
+    merchantName: mandate.merchantName,
+    itemTitle: mandate.itemTitle,
+    currency: mandate.currency,
+    lockedTotalSgd: mandate.lockedTotalSgd,
+    itemsHash: mandate.itemsHash,
+    nonce: mandate.nonce,
+    issuedAt: mandate.issuedAt,
+    expiresAt: mandate.expiresAt,
+    signature: mandate.signature,
+    algorithm: mandate.algorithm,
   };
 }
 
@@ -244,4 +274,159 @@ export async function streamShopVerification(
     }
     reader.releaseLock();
   }
+}
+
+export async function requestAp2Mandate(
+  offer: UiProductOffer,
+  verificationId?: string,
+): Promise<UiAp2Mandate> {
+  const payload: AP2MandateRequest = {
+    offerId: offer.id,
+    platform: offer.platform,
+    merchantName: offer.merchantName,
+    itemTitle: offer.title,
+    unitLabel: offer.packLabel,
+    lockedTotalSgd: offer.landedTotalSgd,
+    headlinePriceSgd: offer.headlinePriceSgd,
+    shippingFeeSgd: offer.shippingFeeSgd,
+    voucherDiscountSgd: offer.voucherDiscountSgd,
+    verificationId,
+  };
+
+  const res = await fetch('/api/ap2/mandate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`AP2 Mandate creation failed (${res.status}): ${errText || res.statusText}`);
+  }
+
+  const data = (await res.json()) as AP2Mandate;
+  return mapMandateToUi(data);
+}
+
+function toSharedWebMcpMode(mode: WebMcpMode): 'webmcp_native' | 'webmcp_browser_shim' {
+  return mode === 'native' ? 'webmcp_native' : 'webmcp_browser_shim';
+}
+
+function mapAuditEntriesToShared(entries: WebMcpAuditEntry[]): WebMCPAuditEntry[] {
+  return entries.map((entry, idx) => {
+    const isRegister = entry.jsonRpcMethod === 'tools/register';
+    const field = isRegister
+      ? 'tool_schema'
+      : (Object.keys(entry.argsPreview).join(', ') || 'sg_checkout').slice(0, 40);
+    return {
+      step: idx + 1,
+      toolName: entry.toolName,
+      field,
+      maskedValuePreview: entry.resultSummary.slice(0, 120),
+      mode: toSharedWebMcpMode(entry.mode),
+      timestamp: entry.timestamp,
+      status: entry.toolName.includes('verify') ? 'verified' : 'filled',
+    };
+  });
+}
+
+export type CompleteAp2Outcome =
+  | { ok: true; receipt: UiAp2Receipt }
+  | { ok: false; tamper: UiTamperRejection };
+
+export async function completeAp2Checkout(params: {
+  mandate: UiAp2Mandate;
+  presentedTotalSgd: number;
+  payment: GooglePayTokenPayload;
+  webMcpMode: WebMcpMode;
+  webMcpAuditLog: WebMcpAuditEntry[];
+  deliveryFields: SgCheckoutFormFields;
+}): Promise<CompleteAp2Outcome> {
+  const body: AP2CompleteRequest = {
+    mandateId: params.mandate.mandateId,
+    signature: params.mandate.signature,
+    nonce: params.mandate.nonce,
+    presentedTotalSgd: params.presentedTotalSgd,
+    paymentMethod: params.payment.provider,
+    paymentToken: params.payment.paymentToken,
+    webmcpMode: toSharedWebMcpMode(params.webMcpMode),
+    webmcpAuditLog: mapAuditEntriesToShared(params.webMcpAuditLog),
+  };
+
+  const res = await fetch('/api/ap2/complete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+  const rawText = await res.text().catch(() => '');
+  let json:
+    | AP2CompleteSuccessResponse
+    | AP2TamperRejectionResponse
+    | AP2ErrorRejectionResponse;
+  try {
+    json = JSON.parse(rawText) as
+      | AP2CompleteSuccessResponse
+      | AP2TamperRejectionResponse
+      | AP2ErrorRejectionResponse;
+  } catch {
+    throw new Error(`AP2 checkout failed (${res.status}): ${rawText.slice(0, 160) || res.statusText}`);
+  }
+
+  if ('error' in json && json.error === 'AP2_PRICE_TAMPER_DETECTED') {
+    const tamperJson = json as AP2TamperRejectionResponse;
+    const locked = tamperJson.lockedTotalSgd ?? params.mandate.lockedTotalSgd;
+    const presented = tamperJson.presentedTotalSgd ?? params.presentedTotalSgd;
+    const delta =
+      typeof tamperJson.deltaSgd === 'number'
+        ? tamperJson.deltaSgd
+        : Number((presented - locked).toFixed(2));
+
+    return {
+      ok: false,
+      tamper: {
+        httpStatus: res.status || 409,
+        error: tamperJson.error,
+        verdict: tamperJson.verdict || 'PAYMENT_BLOCKED',
+        lockedTotalSgd: locked,
+        presentedTotalSgd: presented,
+        deltaSgd: delta,
+        mandateId: tamperJson.mandateId || params.mandate.mandateId,
+        reason:
+          tamperJson.reason ||
+          `Presented total S$${presented.toFixed(2)} drifted from AP2 locked cap S$${locked.toFixed(2)}`,
+        timestamp: tamperJson.timestamp || new Date().toISOString(),
+      },
+    };
+  }
+
+  if (!res.ok || !json.ok) {
+    const errJson = json as AP2ErrorRejectionResponse;
+    const codePrefix = errJson.error ? `[${errJson.error}] ` : '';
+    throw new Error(`${codePrefix}${errJson.reason || `AP2 checkout rejected (${res.status})`}`);
+  }
+
+  const okJson = json as AP2CompleteSuccessResponse;
+  return {
+    ok: true,
+    receipt: {
+      receiptId: okJson.receiptId,
+      orderId: `SG-${okJson.receiptId.slice(-8).toUpperCase()}`,
+      mandateId: okJson.mandateId,
+      platform: okJson.platform,
+      merchantName: okJson.merchantName,
+      itemTitle: okJson.itemTitle,
+      currency: okJson.currency,
+      simulatedTotalSgd: okJson.simulatedTotalSgd,
+      itemsHash: okJson.itemsHash,
+      receiptSignature: okJson.receiptSignature,
+      paymentMethodSummary: `${params.payment.cardNetwork} •••• ${params.payment.cardLastFour} (${
+        okJson.paymentMethod === 'google_pay_test' ? 'Google Pay TEST' : 'Incognito Test Wallet'
+      } · SGD)`,
+      paymentProvider: okJson.paymentMethod,
+      timestamp: okJson.timestamp,
+      webmcpAuditCount: params.webMcpAuditLog.length,
+      deliverySummaryLocalOnly: params.deliveryFields,
+    },
+  };
 }
