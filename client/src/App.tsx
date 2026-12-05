@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, History, RefreshCw, Sparkles } from 'lucide-react';
+import { AlertTriangle, RefreshCw, ShieldCheck, Sparkles } from 'lucide-react';
 import type { SafePreferences, VerificationEvent } from '@shared/types';
 import { Navbar } from './components/Navbar';
 import { PipelineStrip, type PipelineStageState } from './components/PipelineStrip';
 import { ActionDeck, DEFAULT_SG_SCENARIOS } from './components/ActionDeck';
 import { QuestionModal } from './components/QuestionModal';
 import { VaultDrawer } from './components/VaultDrawer';
+import { HistorySidebar } from './components/HistorySidebar';
 import { ComparisonMatrix } from './components/ComparisonMatrix';
 import { VerificationTrace } from './components/VerificationTrace';
 import { AP2MandateModal } from './components/AP2MandateModal';
@@ -102,6 +103,7 @@ export default function App() {
   const savedVerificationRef = useRef<string | null>(null);
   const [historyItems, setHistoryItems] = useState<HistoryItem[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [activeHistoryId, setActiveHistoryId] = useState<string | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
 
   const refreshHistory = async () => {
@@ -131,6 +133,8 @@ export default function App() {
     };
   }, []);
 
+  const lastVerifiedPrefsJsonRef = useRef<string>(JSON.stringify(buildCloudSafePayload(vault)));
+
   const handleVaultChange = (next: PrivateVaultState) => {
     const saved = saveVaultToStorage(next);
     setVault(saved);
@@ -138,6 +142,66 @@ export default function App() {
 
   const handleVaultReset = () => {
     setVault(resetVaultStorage());
+  };
+
+  // Re-runs deterministic SSE verification on currently displayed offers when Tier-1 Vault constraints change
+  const reverifyExistingOffers = async (nextSafePrefs: SafePreferences) => {
+    if (offers.length === 0 || searchLoading) return;
+    runAbortRef.current?.abort();
+    const controller = new AbortController();
+    runAbortRef.current = controller;
+    const currentRunId = ++searchRunIdRef.current;
+    lastVerifiedPrefsJsonRef.current = JSON.stringify(nextSafePrefs);
+
+    const isStale = () => controller.signal.aborted || searchRunIdRef.current !== currentRunId;
+    setTrace({
+      ...INITIAL_TRACE,
+      status: 'streaming',
+      phases: [
+        {
+          name: 'sanitize',
+          status: 'running',
+          detail: 'Re-checking updated Vault rules (0 PII)',
+          timestamp: new Date().toISOString(),
+        },
+      ],
+    });
+
+    try {
+      await streamShopVerification(
+        {
+          searchId: searchResult?.runId,
+          query,
+          scenarioId: searchResult?.scenarioId ?? activeScenarioId,
+          offers,
+          safePreferences: nextSafePrefs,
+        },
+        (evt: VerificationEvent) => {
+          if (isStale()) return;
+          handleVerificationEvent(evt);
+        },
+        controller.signal,
+      );
+      if (!isStale()) {
+        setTrace((prev) => (prev.status === 'streaming' ? { ...prev, status: 'done' } : prev));
+      }
+    } catch (err) {
+      if (isStale()) return;
+      const msg = err instanceof Error ? err.message : 'Re-verification failed';
+      setErrorBanner(msg);
+      setTrace((prev) =>
+        prev.status === 'streaming' ? { ...prev, status: 'error', errorMessage: msg } : prev,
+      );
+    }
+  };
+
+  const handleCloseVault = () => {
+    setVaultOpen(false);
+    const currentSafePrefs = buildCloudSafePayload(vault);
+    const serialized = JSON.stringify(currentSafePrefs);
+    if (offers.length > 0 && !searchLoading && serialized !== lastVerifiedPrefsJsonRef.current) {
+      void reverifyExistingOffers(currentSafePrefs);
+    }
   };
 
   // Executes Stage 2 (Search) -> Stage 3 (SSE Verify) immediately
@@ -152,6 +216,7 @@ export default function App() {
     const currentRunId = ++searchRunIdRef.current;
     const historyId = crypto.randomUUID();
     historyIdRef.current = historyId;
+    setActiveHistoryId(historyIdRef.current);
     savedVerificationRef.current = null;
     mandateReqIdRef.current += 1;
 
@@ -173,6 +238,7 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
     const safePreferences = overrideSafePrefs ?? buildCloudSafePayload(vault);
+    lastVerifiedPrefsJsonRef.current = JSON.stringify(safePreferences);
     const isStale = () => controller.signal.aborted || searchRunIdRef.current !== currentRunId;
 
     try {
@@ -484,6 +550,7 @@ export default function App() {
     setQuestionDraft('');
     setErrorBanner(null);
     historyIdRef.current = null;
+    setActiveHistoryId(historyIdRef.current);
     savedVerificationRef.current = null;
   };
 
@@ -492,6 +559,7 @@ export default function App() {
       const item = await loadChatHistory(id);
       handleResetHome();
       historyIdRef.current = item.id;
+      setActiveHistoryId(historyIdRef.current);
       savedVerificationRef.current = item.snapshot.trace.verificationId ?? item.id;
       setQuery(item.query);
       setActiveScenarioId(item.scenarioId);
@@ -629,31 +697,27 @@ export default function App() {
       <Navbar
         activeView={activeView}
         activeConstraintsCount={countActiveConstraints(vault)}
+        historyOpen={historyOpen}
+        historyCount={historyItems.length}
+        onToggleHistory={() => {
+          setHistoryOpen((prev) => !prev);
+          if (!historyOpen) void refreshHistory();
+        }}
         onOpenVault={() => setVaultOpen(true)}
         onResetHome={handleResetHome}
       />
 
-      <div className="mx-auto w-full max-w-6xl px-3 pt-3 sm:px-6">
-        <button type="button" onClick={() => { setHistoryOpen(!historyOpen); if (!historyOpen) void refreshHistory(); }}
-          className="inline-flex min-h-10 items-center gap-2 rounded-full border border-[#dadce0] bg-white px-4 text-sm text-[#3c4043] hover:bg-[#f8fafd]"
-          aria-expanded={historyOpen} aria-controls="chat-history-list">
-          <History className="h-4 w-4" /> History
-        </button>
-        {historyOpen && <div id="chat-history-list" className="mt-2 max-w-xl rounded-2xl border border-[#e3e7ee] bg-white p-3 shadow-sm">
-          {historyError && <p role="status" className="px-2 py-2 text-sm text-[#9d2920]">{historyError}</p>}
-          {!historyError && historyItems.length === 0 && <p className="px-2 py-2 text-sm text-[#5f6368]">No saved chats yet.</p>}
-          <ul className="max-h-72 overflow-y-auto">
-            {historyItems.map((item) => <li key={item.id}>
-              <button type="button" onClick={() => void handleOpenHistory(item.id)}
-                className="flex w-full items-center justify-between gap-4 rounded-xl px-3 py-2 text-left hover:bg-[#f8fafd]">
-                <span className="truncate text-sm text-[#202124]">{item.query}</span>
-                <time className="shrink-0 text-xs text-[#6d747c]">{new Date(item.updatedAt).toLocaleDateString()}</time>
-              </button>
-            </li>)}
-          </ul>
-        </div>}
-      </div>
-
+      <div className="flex flex-1">
+      <HistorySidebar
+        items={historyItems}
+        error={historyError}
+        activeId={activeHistoryId}
+        mobileOpen={historyOpen}
+        onCloseMobile={() => setHistoryOpen(false)}
+        onSelect={(id) => void handleOpenHistory(id)}
+        onNewChat={handleResetHome}
+      />
+      <div className="flex min-w-0 flex-1 flex-col">
       <main className={`mx-auto flex w-full max-w-6xl flex-1 flex-col px-3 pt-4 sm:px-6 sm:pt-7 ${activeView === 'discover' ? 'min-h-[calc(100dvh-4rem)] pb-[calc(env(safe-area-inset-bottom)+0.75rem)]' : 'pb-10'}`}>
         {errorBanner && (
           <div role="alert" className="mx-auto mb-5 flex w-full max-w-3xl flex-col items-start justify-between gap-3 rounded-2xl border border-[#f6d5d1] bg-[#fff8f7] px-4 py-3 text-sm text-[#9d2920] sm:flex-row sm:items-center">
@@ -683,10 +747,19 @@ export default function App() {
               />
             ) : (
               <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-7">
-                <div className="animate-chat-reveal flex justify-end">
+                <div className="animate-chat-reveal flex flex-col items-end gap-1.5">
                   <div className="max-w-[88%] rounded-[24px] bg-[#e8f0fe] px-5 py-3.5 text-sm leading-6 text-[#202124] sm:max-w-[72%] sm:text-base">
                     {query}
                   </div>
+                  {(searchResult?.piiStrippedCount ?? 0) > 0 && (
+                    <span
+                      data-testid="pii-redacted-pill"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-green-200 bg-green-50 px-3 py-1 font-mono text-[11px] font-semibold text-green-800"
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5 text-green-600" />
+                      Zero-PII Guard stripped {searchResult?.piiStrippedCount} personal detail(s) before calling Gemini
+                    </span>
+                  )}
                 </div>
                 <section aria-label="CartLah response" className="animate-chat-reveal w-full" style={{ animationDelay: '70ms' }}>
                   <div className="mb-5 flex items-center gap-3">
@@ -696,7 +769,7 @@ export default function App() {
                     <div>
                       <h1 className="font-display text-sm font-semibold text-[#202124]">CartLah</h1>
                       <p aria-live="polite" className="text-xs text-[#6d747c]">
-                        {searchLoading ? 'Finding offers…' : trace.status === 'streaming' ? 'Checking offers…' : 'Shopping comparison'}
+                        {searchLoading ? 'Finding offers…' : trace.status === 'streaming' ? 'Running Managed Agents Python audit…' : 'Verified Singapore shopping comparison'}
                       </p>
                     </div>
                     {(searchLoading || trace.status === 'streaming') && <Sparkles className="ml-auto h-4 w-4 animate-pulse text-[#1a73e8]" />}
@@ -707,6 +780,12 @@ export default function App() {
                         ? 'I’m comparing the full cost and checking the details that matter to you.'
                         : searchResult?.summaryNote || (offers.length ? 'Here are the options I found, with the final cost and important checks.' : 'I could not find a matching offer. Try a more specific product name.')}
                     </p>
+                    <PipelineStrip
+                      stages={pipelineStages}
+                      onStageClick={(key) => {
+                        if (key === 'vault') setVaultOpen(true);
+                      }}
+                    />
                     <ComparisonMatrix
                       offers={offers}
                       loading={searchLoading}
@@ -723,20 +802,12 @@ export default function App() {
                       </div>
                     )}
                     {(searchResult || trace.status !== 'idle') && (
-                      <details className="rounded-2xl border border-[#e4e8ef] bg-white px-4 py-3 sm:px-5">
-                        <summary className="cursor-pointer text-sm font-medium text-[#3567b7]">How this was checked</summary>
-                        <div className="mt-5 space-y-5">
-                          <PipelineStrip stages={pipelineStages} onStageClick={(key) => {
-                            if (key === 'vault') setVaultOpen(true);
-                          }} />
-                          <VerificationTrace
-                            trace={trace}
-                            citations={searchResult?.citations ?? []}
-                            modelsUsed={searchResult?.modelsUsed ?? []}
-                            piiStrippedCount={searchResult?.piiStrippedCount ?? 0}
-                          />
-                        </div>
-                      </details>
+                      <VerificationTrace
+                        trace={trace}
+                        citations={searchResult?.citations ?? []}
+                        modelsUsed={searchResult?.modelsUsed ?? []}
+                        piiStrippedCount={searchResult?.piiStrippedCount ?? 0}
+                      />
                     )}
                   </div>
                 </section>
@@ -789,15 +860,18 @@ export default function App() {
         )}
       </main>
 
-      {activeView !== 'discover' && <Footer />}
+      <Footer />
+      </div>
+      </div>
 
       {/* Private Preference Vault Drawer */}
       <VaultDrawer
         open={vaultOpen}
         vault={vault}
+        hasActiveOffers={offers.length > 0 && !searchLoading}
         onChange={handleVaultChange}
         onReset={handleVaultReset}
-        onClose={() => setVaultOpen(false)}
+        onClose={handleCloseVault}
       />
 
       <QuestionModal

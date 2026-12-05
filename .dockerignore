@@ -20,6 +20,7 @@ out
 coverage
 *.tsbuildinfo
 .cloudrun_url
+.tmp*
 
 # Docs, research context, macOS launchers, E2E scripts & deploy helpers not needed in container image
 .command

@@ -96,7 +96,7 @@ export function VerificationTrace({
               )}
             </div>
 
-            {expanded && <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] text-slate-500">
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] text-slate-500">
               <span>Models: {modelsUsed.length ? modelsUsed.join(' → ') : 'gemini-4-hydrogen → neon'}</span>
               <span>·</span>
               <span className="text-green-700">
@@ -109,16 +109,30 @@ export function VerificationTrace({
               {typeof trace.latencyMs === 'number' && trace.latencyMs > 0 && (
                 <>
                   <span>·</span>
-                  <span className="tabular-nums">{trace.latencyMs}ms</span>
+                  <span className="tabular-nums">
+                    {trace.latencyMs < 1000
+                      ? `${trace.latencyMs}ms`
+                      : `${(trace.latencyMs / 1000).toFixed(1)}s`}
+                  </span>
                 </>
               )}
               {trace.interactionId && (
                 <>
                   <span>·</span>
-                  <span className="truncate">interaction: {trace.interactionId.slice(0, 16)}</span>
+                  <span className="truncate text-blue-700">
+                    interaction: {trace.interactionId.slice(0, 16)}…
+                  </span>
                 </>
               )}
-            </div>}
+              {trace.environmentId && (
+                <>
+                  <span>·</span>
+                  <span className="truncate text-slate-600">
+                    env: {trace.environmentId.slice(0, 12)}
+                  </span>
+                </>
+              )}
+            </div>
           </div>
         </div>
 

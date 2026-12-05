@@ -45,6 +45,7 @@ out/
 coverage/
 *.tsbuildinfo
 .cloudrun_url
+.tmp*
 *.log
 .playwright/
 playwright-report/

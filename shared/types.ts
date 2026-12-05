@@ -3,7 +3,25 @@
  * 3-Tier Privacy · Gemini 4 Search · Managed Agents SSE Verifier · AP2 Mandates · WebMCP · UCP
  */
 
-export type SgPlatform = "Shopee SG" | "Lazada SG" | "FairPrice" | "Amazon SG";
+/** Every Singapore marketplace CartLah can compare. Single source of truth for server + client. */
+export const SG_PLATFORMS = [
+  "Shopee SG",
+  "Lazada SG",
+  "FairPrice",
+  "Amazon SG",
+  "Taobao",
+  "Qoo10 SG",
+  "Carousell",
+  "Cold Storage",
+  "Sheng Siong",
+  "Giant",
+  "Watsons SG",
+  "Guardian",
+  "Courts",
+  "Challenger",
+  "Zalora SG",
+] as const;
+export type SgPlatform = (typeof SG_PLATFORMS)[number];
 export type OfferDataSource = "live_grounded" | "verified_snapshot";
 
 /**

@@ -1,8 +1,15 @@
 import crypto from "node:crypto";
+import zlib from "node:zlib";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { GoogleGenAI } from "@google/genai";
-import { CONFIG, hasLiveGeminiKey } from "./config.js";
+import {
+  CONFIG,
+  hasLiveGeminiKey,
+  isGeminiQuotaCoolingDown,
+  markGeminiQuotaExhausted,
+  summarizeGeminiError,
+} from "./config.js";
 import type {
   ProductOffer,
   PythonAuditCheck,
@@ -46,21 +53,39 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): 
  */
 export function buildPythonVerificationScript(
   offers: ProductOffer[],
-  safePreferences: SafePreferences
+  safePreferences: SafePreferences,
+  compactOutput = false
 ): string {
-  const payload = JSON.stringify({ offers, safePreferences });
+  const serializedOffers = compactOutput
+    ? offers.map((o) => ({
+        offerId: o.offerId,
+        platform: o.platform,
+        headlinePriceSgd: o.headlinePriceSgd,
+        shippingFeeSgd: o.shippingFeeSgd,
+        gstOrServiceFeeSgd: o.gstOrServiceFeeSgd,
+        voucherDiscountSgd: o.voucherDiscountSgd,
+        unitQuantity: o.unitQuantity,
+        unitBase: o.unitBase,
+        unitLabel: o.unitLabel,
+        deliveryDays: o.deliveryDays,
+        ingredients: o.ingredients,
+      }))
+    : offers;
+  const payload = JSON.stringify({ offers: serializedOffers, safePreferences, compactOutput });
   const b64 = Buffer.from(payload, "utf8").toString("base64");
 
   return [
-    "import base64, json, statistics",
+    "import base64, json",
     "",
     `DATA = json.loads(base64.b64decode("${b64}").decode("utf-8"))`,
     "offers = DATA['offers']",
     "prefs = DATA['safePreferences']",
+    "compact_mode = bool(DATA.get('compactOutput', False))",
     "allergies = [a.strip().lower() for a in prefs.get('allergies', []) if a.strip()]",
     "max_budget = float(prefs.get('maxBudgetSgd', 100.0))",
     "max_days = int(prefs.get('maxDeliveryDays', 5))",
     "prefer_unit = bool(prefs.get('preferUnitPrice', True))",
+    "avoid_shrink = bool(prefs.get('avoidShrinkflation', True))",
     "",
     "# Allergen synonym expansion for deterministic ingredient scanning",
     "ALLERGEN_ALIASES = {",
@@ -92,10 +117,10 @@ export function buildPythonVerificationScript(
     "    fee = round(float(o.get('gstOrServiceFeeSgd', 0)), 2)",
     "    voucher = round(float(o.get('voucherDiscountSgd', 0)), 2)",
     "    landed = round(headline + ship + fee - voucher, 2)",
-    "    qty = max(1.0, float(o['unitQuantity']))",
+    "    qty = max(0.01, float(o['unitQuantity']))",
     "    unit_base = o.get('unitBase', 'ml')",
     "    divisor = 1000.0 if unit_base == 'ml' else (100.0 if unit_base == 'g' else 1.0)",
-    "    unit_label_suffix = 'L' if unit_base == 'ml' else ('100g' if unit_base == 'g' else '100 pcs')",
+    "    unit_label_suffix = 'L' if unit_base == 'ml' else ('100g' if unit_base == 'g' else 'item')",
     "    unit_price = round(landed / (qty / divisor), 2)",
     "",
     "    traps = []",
@@ -129,8 +154,8 @@ export function buildPythonVerificationScript(
     "        })",
     "",
     "    # 3. Shrinkflation ratio check against standard reference pack size",
-    "    ratio = qty / ref_qty",
-    "    if unit_base == comparison_unit and ratio <= 0.70:",
+    "    ratio = qty / ref_qty if ref_qty > 0 else 1.0",
+    "    if avoid_shrink and len(quantities) > 1 and unit_base == comparison_unit and ratio <= 0.70:",
     "        shrink_pct = round((1.0 - ratio) * 100)",
     "        eq_cost = round(landed / ratio, 2)",
     "        traps.append({",
@@ -216,6 +241,21 @@ export function buildPythonVerificationScript(
     "winner['savingsVsHeadlineTrapSgd'] = savings",
     "",
     "print(f\"[WINNER] {winner['platform']} at S${winner['landedTotalSgd']:.2f} landed ({winner['normalizedUnitDisplay']}) | saves S${savings:.2f} vs headline trap ({cheapest_headline['platform']} S${cheapest_headline['headlinePriceSgd']:.2f} sticker -> S${equiv_cheap_for_winner_qty:.2f} equiv)\")",
+    "serial_offers = [",
+    "    {",
+    "        'offerId': o['offerId'],",
+    "        'platform': o['platform'],",
+    "        'landedTotalSgd': o['landedTotalSgd'],",
+    "        'normalizedPricePerBaseUnit': o['normalizedPricePerBaseUnit'],",
+    "        'normalizedUnitDisplay': o['normalizedUnitDisplay'],",
+    "        'allergenFlags': o['allergenFlags'],",
+    "        'trapsCaught': o['trapsCaught'],",
+    "        'verifiedStatus': o['verifiedStatus'],",
+    "        'rank': o['rank'],",
+    "        **({'savingsVsHeadlineTrapSgd': o['savingsVsHeadlineTrapSgd']} if 'savingsVsHeadlineTrapSgd' in o else {}),",
+    "    } if compact_mode else o",
+    "    for o in ranked",
+    "]",
     "out = {",
     "    'winnerOfferId': winner['offerId'],",
     "    'winnerPlatform': winner['platform'],",
@@ -223,7 +263,7 @@ export function buildPythonVerificationScript(
     "    'winnerUnitDisplay': winner['normalizedUnitDisplay'],",
     "    'savingsVsCheapestHeadlineSgd': savings,",
     "    'savingsExplanation': f\"{winner['platform']} (S${winner['landedTotalSgd']:.2f} landed, {winner['normalizedUnitDisplay']}) saves S${savings:.2f} on equivalent quantity vs cheapest headline sticker ({cheapest_headline['platform']} S${cheapest_headline['headlinePriceSgd']:.2f} -> S${equiv_cheap_for_winner_qty:.2f} equiv) while passing 100% allergen checks.\",",
-    "    'verifiedOffers': ranked,",
+    "    'verifiedOffers': serial_offers,",
     "}",
     "print('CARTLAH_JSON_START')",
     "print(json.dumps(out))",
@@ -242,7 +282,10 @@ interface ParsedPythonVerdict {
   stdoutLines: string[];
 }
 
-function parseCartlahPythonOutput(rawText: string): ParsedPythonVerdict | null {
+function parseCartlahPythonOutput(
+  rawText: string,
+  originalOffers: ProductOffer[]
+): ParsedPythonVerdict | null {
   const startMarker = "CARTLAH_JSON_START";
   const endMarker = "CARTLAH_JSON_END";
   const startIdx = rawText.indexOf(startMarker);
@@ -270,6 +313,30 @@ function parseCartlahPythonOutput(rawText: string): ParsedPythonVerdict | null {
     if (!parsed.winnerOfferId || !Array.isArray(parsed.verifiedOffers) || parsed.verifiedOffers.length === 0) {
       return null;
     }
+
+    const origById = new Map<string, ProductOffer>(
+      originalOffers.map((o) => [o.offerId, structuredClone(o)])
+    );
+    const mergedOffers: ProductOffer[] = parsed.verifiedOffers.map((partial, idx) => {
+      const base = origById.get(partial.offerId);
+      if (!base) return partial;
+      return {
+        ...base,
+        landedTotalSgd: round2(Number(partial.landedTotalSgd ?? base.landedTotalSgd)),
+        normalizedPricePerBaseUnit: round2(
+          Number(partial.normalizedPricePerBaseUnit ?? base.normalizedPricePerBaseUnit)
+        ),
+        normalizedUnitDisplay: partial.normalizedUnitDisplay || base.normalizedUnitDisplay,
+        allergenFlags: Array.isArray(partial.allergenFlags) ? partial.allergenFlags : [],
+        trapsCaught: Array.isArray(partial.trapsCaught) ? partial.trapsCaught : [],
+        verifiedStatus: partial.verifiedStatus || "pending",
+        rank: typeof partial.rank === "number" ? partial.rank : idx + 1,
+        ...(typeof partial.savingsVsHeadlineTrapSgd === "number"
+          ? { savingsVsHeadlineTrapSgd: round2(partial.savingsVsHeadlineTrapSgd) }
+          : {}),
+      };
+    });
+
     const stdoutLines = rawText
       .split(/\r?\n/)
       .map((l) => l.trim())
@@ -282,12 +349,12 @@ function parseCartlahPythonOutput(rawText: string): ParsedPythonVerdict | null {
       );
     return {
       winnerOfferId: parsed.winnerOfferId,
-      winnerPlatform: parsed.winnerPlatform || parsed.verifiedOffers[0].platform,
-      winnerLandedSgd: round2(Number(parsed.winnerLandedSgd) || parsed.verifiedOffers[0].landedTotalSgd),
-      winnerUnitDisplay: parsed.winnerUnitDisplay || parsed.verifiedOffers[0].normalizedUnitDisplay,
+      winnerPlatform: parsed.winnerPlatform || mergedOffers[0].platform,
+      winnerLandedSgd: round2(Number(parsed.winnerLandedSgd) || mergedOffers[0].landedTotalSgd),
+      winnerUnitDisplay: parsed.winnerUnitDisplay || mergedOffers[0].normalizedUnitDisplay,
       savingsVsCheapestHeadlineSgd: round2(Number(parsed.savingsVsCheapestHeadlineSgd) || 0),
       savingsExplanation: parsed.savingsExplanation || "Verified best safe unit-normalized landed offer.",
-      verifiedOffers: parsed.verifiedOffers,
+      verifiedOffers: mergedOffers,
       stdoutLines,
     };
   } catch {
@@ -307,6 +374,7 @@ function runDeterministicTsParity(
   const allergies = safePreferences.allergies.map((a) => a.trim().toLowerCase()).filter(Boolean);
   const maxBudget = safePreferences.maxBudgetSgd || 100;
   const preferUnit = safePreferences.preferUnitPrice;
+  const avoidShrink = safePreferences.avoidShrinkflation !== false;
 
   const aliasMap: Record<string, string[]> = {
     lactose: ["lactose", "cow's milk", "cows milk", "milk powder", "whey", "casein", "dairy"],
@@ -330,7 +398,8 @@ function runDeterministicTsParity(
   const comparisonUnit = (Object.keys(unitCounts) as ProductOffer["unitBase"][])
     .reduce((best, unit) => unitCounts[unit] > unitCounts[best] ? unit : best, "ml");
   const comparableOffers = offers.filter((o) => o.unitBase === comparisonUnit);
-  const refQty = Math.max(...comparableOffers.map((o) => Number(o.unitQuantity) || 0), 1000);
+  const comparableQtys = comparableOffers.map((o) => Number(o.unitQuantity) || 0).filter((q) => q > 0);
+  const refQty = comparableQtys.length > 0 ? Math.max(...comparableQtys) : 1000;
   const stdoutLines: string[] = [
     `[INIT] Auditing ${offers.length} SG offers | unit=${comparisonUnit} | ref_pack=${refQty} | budget<=S$${maxBudget.toFixed(2)} | allergies=[${allergies.join(", ")}]`,
   ];
@@ -341,9 +410,9 @@ function runDeterministicTsParity(
     const fee = round2(o.gstOrServiceFeeSgd || 0);
     const voucher = round2(o.voucherDiscountSgd || 0);
     const landed = round2(headline + ship + fee - voucher);
-    const qty = Math.max(1, Number(o.unitQuantity) || 1000);
+    const qty = Math.max(0.01, Number(o.unitQuantity) || 1);
     const divisor = o.unitBase === "ml" ? 1000 : o.unitBase === "g" ? 100 : 1;
-    const suffix = o.unitBase === "ml" ? "L" : o.unitBase === "g" ? "100g" : "100 pcs";
+    const suffix = o.unitBase === "ml" ? "L" : o.unitBase === "g" ? "100g" : "item";
     const unitPrice = round2(landed / (qty / divisor));
 
     const traps: TrapCaught[] = [];
@@ -382,8 +451,8 @@ function runDeterministicTsParity(
       });
     }
 
-    const ratio = qty / refQty;
-    if (o.unitBase === comparisonUnit && ratio <= 0.7) {
+    const ratio = refQty > 0 ? qty / refQty : 1;
+    if (avoidShrink && comparableQtys.length > 1 && o.unitBase === comparisonUnit && ratio <= 0.7) {
       const shrinkPct = Math.round((1 - ratio) * 100);
       const eqCost = round2(landed / ratio);
       traps.push({
@@ -527,22 +596,19 @@ function extractInteractionText(interaction: unknown): string {
 }
 
 /**
- * Invokes Gemini Managed Agents Interactions API (v1beta, @google/genai >= 2.0 / 3.7.0 schema,
- * antigravity-preview-09-2026, environment: { type: "remote", mode: "on_demand" }) with a strict 32s cap.
+ * Invokes Gemini Managed Agents Interactions API (v1beta, antigravity-preview-09-2026)
+ * passing the zlib-compressed verification script via environment.env.CARTLAH_B64 so the agent
+ * executes a fixed 1-line python3 command in Google's remote Linux container without echoing kilobytes of base64.
  */
-async function executeInManagedAgentsSandbox(pythonScript: string): Promise<{
+async function executeInManagedAgentsSandbox(compactPythonScript: string): Promise<{
   interactionId: string;
   environmentId: string;
   outputText: string;
 }> {
   const tStart = Date.now();
-  const prompt = [
-    "You are running inside an isolated Google Managed Agents Linux sandbox.",
-    "Execute the exact Python 3 verification script below without modifying any prices, quantities, or rules, and return its full stdout verbatim (including CARTLAH_JSON_START ... CARTLAH_JSON_END).",
-    "```python",
-    pythonScript,
-    "```",
-  ].join("\n");
+  const compressedB64 = zlib.deflateRawSync(Buffer.from(compactPythonScript, "utf8")).toString("base64");
+  const prompt =
+    "Run `python3 -c \"import os,base64,zlib;exec(zlib.decompress(base64.b64decode(os.environ['CARTLAH_B64']),-15))\"` in bash and print ONLY its exact stdout verbatim (including [INIT], [CALC], [TRAP], [WINNER], and CARTLAH_JSON_START ... CARTLAH_JSON_END) with zero commentary.";
 
   const agentsAi = new GoogleGenAI({
     apiKey: CONFIG.geminiApiKey,
@@ -566,6 +632,9 @@ async function executeInManagedAgentsSandbox(pythonScript: string): Promise<{
           environment: {
             type: "remote" as const,
             mode: "on_demand" as const,
+            env: {
+              CARTLAH_B64: compressedB64,
+            },
           },
           input: prompt,
           stream: false as const,
@@ -594,8 +663,12 @@ async function executeInManagedAgentsSandbox(pythonScript: string): Promise<{
     return await runCreate(true);
   } catch (err) {
     const msg = err instanceof Error ? err.message : "";
+    if (/429|RESOURCE_EXHAUSTED|quota/i.test(msg)) {
+      markGeminiQuotaExhausted(45_000);
+      throw err;
+    }
     const remainingMs = CONFIG.verifySandboxTimeoutMs - (Date.now() - tStart);
-    if (remainingMs >= 6_000 && /agent_config|model|invalid|400/i.test(msg)) {
+    if (remainingMs >= 8_000 && /agent_config|model|invalid|400/i.test(msg)) {
       return await runCreate(false);
     }
     throw err;
@@ -628,7 +701,8 @@ export async function runStreamingVerification(params: {
     timestamp: now(),
   });
 
-  const pythonScript = buildPythonVerificationScript(params.offers, params.safePreferences);
+  const pythonScript = buildPythonVerificationScript(params.offers, params.safePreferences, false);
+  const compactSandboxScript = buildPythonVerificationScript(params.offers, params.safePreferences, true);
   // Display clean readable preview (hide huge base64 blob line for crisp UI trace)
   const displayScript = pythonScript.replace(
     /DATA = json\.loads\(base64\.b64decode\("[^"]+"\)\.decode\("utf-8"\)\)/,
@@ -642,13 +716,13 @@ export async function runStreamingVerification(params: {
   let verdict: ParsedPythonVerdict | null = null;
 
   // Phase 2: Boot Managed Agents Sandbox (or fallback)
-  if (hasLiveGeminiKey()) {
+  if (hasLiveGeminiKey() && !isGeminiQuotaCoolingDown()) {
     params.emit({
       type: "phase",
       phase: "sandbox_boot",
       mode: "managed_agent_sandbox",
       title: "Provisioning Gemini Managed Agents Linux Sandbox",
-      message: `Calling Interactions API (v1beta · ${CONFIG.models.sandboxAgent} · environment="remote", 32s cap)...`,
+      message: `Calling Interactions API (v1beta · ${CONFIG.models.sandboxAgent} · environment="remote", ${Math.round(CONFIG.verifySandboxTimeoutMs / 1000)}s cap)...`,
       timestamp: now(),
     });
     params.emit({
@@ -660,8 +734,8 @@ export async function runStreamingVerification(params: {
     });
 
     try {
-      const sandboxRes = await executeInManagedAgentsSandbox(pythonScript);
-      const parsed = parseCartlahPythonOutput(sandboxRes.outputText);
+      const sandboxRes = await executeInManagedAgentsSandbox(compactSandboxScript);
+      const parsed = parseCartlahPythonOutput(sandboxRes.outputText, params.offers);
       if (parsed) {
         mode = "managed_agent_sandbox";
         agentModel = CONFIG.models.sandboxAgent;
@@ -677,7 +751,7 @@ export async function runStreamingVerification(params: {
         });
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "sandbox unavailable";
+      const msg = summarizeGeminiError(err);
       params.emit({
         type: "stderr",
         mode: "deterministic_fallback",
@@ -691,7 +765,9 @@ export async function runStreamingVerification(params: {
       phase: "sandbox_boot",
       mode: "deterministic_fallback",
       title: "Booting Deterministic Python Verifier",
-      message: "GEMINI_API_KEY not configured — running exact Python-parity verification locally (transparent deterministic_fallback mode).",
+      message: hasLiveGeminiKey()
+        ? "Gemini API quota cooling down — running exact Python-parity verification locally."
+        : "GEMINI_API_KEY not configured — running exact Python-parity verification locally (transparent deterministic_fallback mode).",
       timestamp: now(),
     });
     params.emit({
@@ -708,7 +784,7 @@ export async function runStreamingVerification(params: {
     mode = "deterministic_fallback";
     try {
       const pyStdout = await executeLocalPython3(pythonScript);
-      const parsed = parseCartlahPythonOutput(pyStdout);
+      const parsed = parseCartlahPythonOutput(pyStdout, params.offers);
       if (parsed) {
         agentModel = "local-python3-verifier";
         verdict = parsed;

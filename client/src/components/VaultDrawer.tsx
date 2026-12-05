@@ -15,6 +15,7 @@ import { type PrivateVaultState, buildCloudSafePayload } from '../lib/vault';
 interface VaultDrawerProps {
   open: boolean;
   vault: PrivateVaultState;
+  hasActiveOffers?: boolean;
   onChange: (next: PrivateVaultState) => void;
   onReset: () => void;
   onClose: () => void;
@@ -26,6 +27,7 @@ const QUICK_DIETARY = ['lactose-free', 'low-sugar', 'halal-certified', 'plant-ba
 export function VaultDrawer({
   open,
   vault,
+  hasActiveOffers = false,
   onChange,
   onReset,
   onClose,
@@ -543,7 +545,7 @@ export function VaultDrawer({
             onClick={onClose}
             className="rounded-lg bg-blue-700 px-4 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-blue-800"
           >
-            Save &amp; Close Vault
+            {hasActiveOffers ? 'Save & Re-Verify Offers' : 'Save & Close Vault'}
           </button>
         </div>
       </aside>

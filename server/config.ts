@@ -20,7 +20,7 @@ export const CONFIG = {
   // Gemini 4 Search grounding measured 12–30s with low thinking (up to ~50s at default thinking).
   searchGroundingTimeoutMs: 32_000,
   groundingRedirectTimeoutMs: 4_500,
-  verifySandboxTimeoutMs: 28_000,
+  verifySandboxTimeoutMs: 32_000,
   ap2MandateTtlSeconds: 300,
   startedAtMs: Date.now(),
 } as const;

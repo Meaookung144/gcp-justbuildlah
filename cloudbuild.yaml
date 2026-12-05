@@ -17,6 +17,7 @@ substitutions:
   _GITHUB_REPO_URL: "https://github.com/Meaookung144/gcp-justbuildlah"
   _GEMINI_SECRET: ""
   _AP2_SECRET: ""
+  _DB_SECRET: ""
   _DATABASE_SECRET: ""
 
 steps:
@@ -124,6 +125,9 @@ steps:
         fi
         if [ -n "${_AP2_SECRET}" ]; then
           SECRETS_LIST+=("AP2_HMAC_SECRET=${_AP2_SECRET}")
+        fi
+        if [ -n "${_DB_SECRET}" ]; then
+          SECRETS_LIST+=("DATABASE_URL=${_DB_SECRET}")
         fi
         if [ -n "${_DATABASE_SECRET}" ]; then
           SECRETS_LIST+=("DATABASE_URL=${_DATABASE_SECRET}")

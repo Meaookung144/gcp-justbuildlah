@@ -21,6 +21,7 @@ import type {
   SgPlatform,
   ShopSearchResponse,
 } from "../shared/types.js";
+import { SG_PLATFORMS } from "../shared/types.js";
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
@@ -86,7 +87,78 @@ const PLATFORM_HOSTS: Record<SgPlatform, string[]> = {
   "Lazada SG": ["lazada.sg"],
   FairPrice: ["fairprice.com.sg"],
   "Amazon SG": ["amazon.sg"],
+  Taobao: ["taobao.com", "tmall.com"],
+  "Qoo10 SG": ["qoo10.sg"],
+  Carousell: ["carousell.sg"],
+  "Cold Storage": ["coldstorage.com.sg"],
+  "Sheng Siong": ["shengsiong.com.sg"],
+  Giant: ["giant.sg"],
+  "Watsons SG": ["watsons.com.sg"],
+  Guardian: ["guardian.com.sg"],
+  Courts: ["courts.com.sg"],
+  Challenger: ["challenger.sg"],
+  "Zalora SG": ["zalora.sg"],
 };
+
+const PLATFORM_LIST_TEXT = SG_PLATFORMS.join(", ");
+
+const LISTING_IMAGE_TIMEOUT_MS = 3500;
+const LISTING_IMAGE_MAX_BYTES = 600_000;
+
+/** Pull the product photo a retailer page advertises (og:image / twitter:image / image_src). */
+async function fetchListingImage(pageUrl: string): Promise<string | undefined> {
+  try {
+    const res = await fetch(pageUrl, {
+      redirect: "follow",
+      signal: AbortSignal.timeout(LISTING_IMAGE_TIMEOUT_MS),
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+        Accept: "text/html,application/xhtml+xml",
+        "Accept-Language": "en-SG,en;q=0.9",
+      },
+    });
+    if (!res.ok || !res.body || !/html/i.test(res.headers.get("content-type") ?? "")) return undefined;
+    // Only the <head> matters: read a bounded prefix of the page.
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let html = "";
+    while (html.length < LISTING_IMAGE_MAX_BYTES) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      html += decoder.decode(value, { stream: true });
+      if (/<\/head>/i.test(html)) break;
+    }
+    void reader.cancel().catch(() => undefined);
+    const patterns = [
+      /<meta[^>]+(?:property|name)=["'](?:og:image(?::secure_url)?|twitter:image(?::src)?)["'][^>]*content=["']([^"']+)["']/i,
+      /<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["'](?:og:image(?::secure_url)?|twitter:image(?::src)?)["']/i,
+      /<link[^>]+rel=["']image_src["'][^>]*href=["']([^"']+)["']/i,
+    ];
+    for (const pattern of patterns) {
+      const raw = html.match(pattern)?.[1]?.trim().replace(/&amp;/g, "&");
+      if (!raw) continue;
+      const resolved = new URL(raw, res.url || pageUrl);
+      if (resolved.protocol === "https:" || resolved.protocol === "http:") return resolved.toString();
+    }
+  } catch {
+    /* image is optional: the card falls back to the shop logo */
+  }
+  return undefined;
+}
+
+async function attachListingImages(offers: ProductOffer[]): Promise<void> {
+  await Promise.all(
+    offers
+      .filter((offer) => !offer.productPhotoUrl && offer.productUrl)
+      .map(async (offer) => {
+        const image = await fetchListingImage(offer.productUrl);
+        if (image) {
+          offer.productPhotoUrl = image;
+          offer.productPhotoSourceUrl = offer.productUrl;
+        }
+      }),
+  );
+}
 
 const GROUNDING_REDIRECT_HOST = "vertexaisearch.cloud.google.com";
 
@@ -172,7 +244,7 @@ function groundedOffers(
       verifiedStatus: "pending",
     });
   }
-  return offers.slice(0, 4);
+  return offers.slice(0, 5);
 }
 
 export async function runShopSearch(params: {
@@ -192,7 +264,7 @@ export async function runShopSearch(params: {
   let intentLatencyMs = 0;
   let groundingLatencyMs = 0;
   let activeGroundingModel: string = CONFIG.models.grounding;
-  let normalizedIntent = `Compare ${effectiveQuery} across Shopee SG, Lazada SG, FairPrice & Amazon SG under S$${params.safePreferences.maxBudgetSgd} avoiding [${params.safePreferences.allergies.join(", ") || "none"}].`;
+  let normalizedIntent = `Compare ${effectiveQuery} across Singapore marketplaces under S$${params.safePreferences.maxBudgetSgd} avoiding [${params.safePreferences.allergies.join(", ") || "none"}].`;
   let dataSourceSummary: OfferDataSource = "verified_snapshot";
   let groundingNote = preset
     ? "Illustrative Singapore marketplace benchmark listings — deterministic Python cost, shrinkflation & allergen audit runs next."
@@ -247,10 +319,10 @@ export async function runShopSearch(params: {
     if (!preset && !isGeminiQuotaCoolingDown()) {
       const tGround = Date.now();
       const groundingPrompt = [
-        "Search Singapore retail prices (SGD) across Shopee SG, Lazada SG, FairPrice, and Amazon SG for:",
+        `Search Singapore retail prices (SGD) across ${PLATFORM_LIST_TEXT} (Taobao: shipping to Singapore) for:`,
         effectiveQuery,
         `Cloud-safe constraints (context only; do NOT drop offers for being over budget — budget and allergens are checked later): allergies=${JSON.stringify(params.safePreferences.allergies)}, maxBudgetSgd=${params.safePreferences.maxBudgetSgd}.`,
-        "Return ONLY a JSON array of up to 4 retailer offers. Each object must contain platform ('Shopee SG'|'Lazada SG'|'FairPrice'|'Amazon SG'), title, observedPriceSgd, shippingFeeSgd, unitQuantity, unitBase ('ml'|'g'|'count'), unitLabel, productUrl.",
+        `Return ONLY a JSON array of up to 8 retailer offers from the marketplaces that actually sell this product. Each object must contain platform (${SG_PLATFORMS.map((p) => `'${p}'`).join("|")}), title, observedPriceSgd, shippingFeeSgd, unitQuantity, unitBase ('ml'|'g'|'count'), unitLabel, productUrl.`,
         "Only return comparable offers for the same product measured in the same unit family. Normalize litres to ml and kilograms to g; never compare volume (ml), weight (g), and item count with one another.",
         "productUrl must be the grounding source URL for that offer. observedPriceSgd must be explicitly visible in a Google Search grounding source. If the shipping fee is not shown, set shippingFeeSgd to null. Never guess fees, pack size, or URL. Omit offers without a visible price.",
       ].join("\n");
@@ -306,7 +378,9 @@ export async function runShopSearch(params: {
         }
 
         if (citations.length > 0) {
-          offers.push(...groundedOffers(parsedHints, citations));
+          const live = groundedOffers(parsedHints, citations);
+          await attachListingImages(live);
+          offers.push(...live);
           if (offers.length > 0) {
             dataSourceSummary = "live_grounded";
             groundingNote = `${offers.length} grounded Singapore retailer lead(s) found via Gemini 4 Search Grounding. Confirm stock, allergens, and final checkout total on the retailer site.`;

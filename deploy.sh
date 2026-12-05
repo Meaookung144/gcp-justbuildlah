@@ -185,6 +185,29 @@ elif [[ -n "${DATABASE_URL:-}" ]]; then
   DATABASE_SECRET_SUB="neon-database-url:latest"
 fi
 
+DB_SECRET_SUB=""
+if gcloud secrets describe database-url --project "${PROJECT_ID}" >/dev/null 2>&1; then
+  DB_SECRET_SUB="database-url:latest"
+  echo "    Secret  : Mounting Secret Manager 'database-url:latest' as DATABASE_URL"
+  gcloud secrets add-iam-policy-binding database-url \
+    --project "${PROJECT_ID}" \
+    --member="serviceAccount:${COMPUTE_SA}" \
+    --role="roles/secretmanager.secretAccessor" \
+    --quiet >/dev/null 2>&1 || true
+elif [[ -n "${DATABASE_URL:-}" ]]; then
+  echo "    Secret  : Creating/updating Secret Manager 'database-url' from shell DATABASE_URL"
+  gcloud secrets create database-url --replication-policy="automatic" --project "${PROJECT_ID}" --quiet >/dev/null 2>&1 || true
+  printf '%s' "${DATABASE_URL}" | gcloud secrets versions add database-url --data-file=- --project "${PROJECT_ID}" --quiet >/dev/null
+  gcloud secrets add-iam-policy-binding database-url \
+    --project "${PROJECT_ID}" \
+    --member="serviceAccount:${COMPUTE_SA}" \
+    --role="roles/secretmanager.secretAccessor" \
+    --quiet >/dev/null 2>&1 || true
+  DB_SECRET_SUB="database-url:latest"
+else
+  echo "    Secret  : 'database-url' not found in Secret Manager (history persistence disabled)"
+fi
+
 # 5. Submit full Google Cloud Build CI/CD pipeline (`cloudbuild.yaml`)
 echo "==> [4/5] Submitting Google Cloud Build CI pipeline (cloudbuild.yaml)..."
 SUBSTITUTIONS="_SERVICE=${SERVICE_NAME},_REGION=${REGION},_AR_REPO=${AR_REPO},_MIN_INSTANCES=${MIN_INSTANCES},_MAX_INSTANCES=${MAX_INSTANCES},_GITHUB_REPO_URL=${GITHUB_REPO_URL}"
@@ -193,6 +216,9 @@ if [[ -n "${GEMINI_SECRET_SUB}" ]]; then
 fi
 if [[ -n "${AP2_SECRET_SUB}" ]]; then
   SUBSTITUTIONS="${SUBSTITUTIONS},_AP2_SECRET=${AP2_SECRET_SUB}"
+fi
+if [[ -n "${DB_SECRET_SUB}" ]]; then
+  SUBSTITUTIONS="${SUBSTITUTIONS},_DB_SECRET=${DB_SECRET_SUB}"
 fi
 if [[ -n "${DATABASE_SECRET_SUB}" ]]; then
   SUBSTITUTIONS="${SUBSTITUTIONS},_DATABASE_SECRET=${DATABASE_SECRET_SUB}"

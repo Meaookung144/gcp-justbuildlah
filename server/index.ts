@@ -12,6 +12,7 @@ import { buildUcpManifest } from "./ucp.js";
 import { getScenarioOffers, resolveScenarioPreset } from "./scenarios.js";
 import { getHistory, historyEnabled, historyOwner, listHistory, saveHistory } from "./history.js";
 import type { HealthResponse, ProductOffer, VerificationEvent } from "../shared/types.js";
+import { SG_PLATFORMS } from "../shared/types.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -46,7 +47,7 @@ function apiRateLimiter(req: Request, res: Response, next: NextFunction): void {
   next();
 }
 
-const SgPlatformSchema = z.enum(["Shopee SG", "Lazada SG", "FairPrice", "Amazon SG"]);
+const SgPlatformSchema = z.enum(SG_PLATFORMS);
 
 const SearchRequestSchema = z
   .object({

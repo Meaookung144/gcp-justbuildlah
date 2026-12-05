@@ -10,6 +10,7 @@ out/
 coverage/
 *.tsbuildinfo
 .cloudrun_url
+.tmp*
 
 # Secrets & local env (NEVER upload to Cloud Build)
 .env

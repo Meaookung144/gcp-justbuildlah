@@ -1,5 +1,6 @@
 import { CONFIG, hasLiveGeminiKey } from "./config.js";
 import type { UCPManifest } from "../shared/types.js";
+import { SG_PLATFORMS } from "../shared/types.js";
 
 export function buildUcpManifest(): UCPManifest {
   return {
@@ -12,7 +13,7 @@ export function buildUcpManifest(): UCPManifest {
       country: "SG",
       currency: "SGD",
     },
-    supportedPlatforms: ["Shopee SG", "Lazada SG", "FairPrice", "Amazon SG"],
+    supportedPlatforms: [...SG_PLATFORMS],
     capabilities: {
       discovery: {
         groundedSearch: hasLiveGeminiKey(),

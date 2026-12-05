@@ -88,15 +88,51 @@ if [ ! -f .env ] && [ -f .env.example ]; then
   cp .env.example .env
 fi
 
-SERVER_PORT="${PORT:-8080}"
-CLIENT_PORT="${VITE_PORT:-5173}"
+# Read PORT / VITE_PORT from .env when not set in the shell (the server loads .env too).
+env_value() {
+  [ -f .env ] || return 0
+  sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*['\"]\{0,1\}\([^'\"#[:space:]]*\).*/\1/p" .env | tail -n 1
+}
+
+SERVER_PORT="${PORT:-$(env_value PORT)}"
+SERVER_PORT="${SERVER_PORT:-8080}"
+CLIENT_PORT="${VITE_PORT:-$(env_value VITE_PORT)}"
+CLIENT_PORT="${CLIENT_PORT:-5173}"
+
+# Stop every CartLah service that is already running before starting a new one:
+# anything launched from this repo's node_modules (concurrently, tsx, vite, esbuild)
+# plus whatever is still listening on the API / UI ports.
+stop_existing_services() {
+  local pids="" pid port i
+  pids="$(pgrep -f "$REPO_ROOT/node_modules/" 2>/dev/null || true)"
+  if command -v lsof >/dev/null 2>&1; then
+    for port in "$SERVER_PORT" "$CLIENT_PORT"; do
+      pids="$pids $(lsof -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null || true)"
+    done
+  fi
+  pids="$(echo $pids | tr ' ' '\n' | grep -E '^[0-9]+$' | grep -vx "$$" | sort -u | tr '\n' ' ' || true)"
+  [ -n "${pids// /}" ] || return 0
+
+  echo "Stopping running CartLah services (PID: $pids)..."
+  for pid in $pids; do kill -TERM "$pid" 2>/dev/null || true; done
+
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    local alive=""
+    for pid in $pids; do kill -0 "$pid" 2>/dev/null && alive="$alive $pid"; done
+    [ -n "$alive" ] || return 0
+    sleep 0.5
+  done
+  for pid in $pids; do kill -KILL "$pid" 2>/dev/null || true; done
+  sleep 0.5
+}
+
+stop_existing_services
 
 if command -v lsof >/dev/null 2>&1; then
   for check_port in "$SERVER_PORT" "$CLIENT_PORT"; do
     existing_pids="$(lsof -tiTCP:"$check_port" -sTCP:LISTEN 2>/dev/null || true)"
     if [ -n "$existing_pids" ]; then
-      echo "ERROR: Port $check_port is already in use (PID: $(echo "$existing_pids" | tr '\n' ' '))." >&2
-      echo "Stop the process using port $check_port before starting CartLah." >&2
+      echo "ERROR: Port $check_port is still in use (PID: $(echo "$existing_pids" | tr '\n' ' ')) and could not be freed." >&2
       pause_if_finder_terminal
       exit 1
     fi
