@@ -19,6 +19,9 @@ This `context/` folder contains all extracted rules, judging criteria, prize bre
 | [04-tracks-and-special-awards-research.md](./04-tracks-and-special-awards-research.md) | Track comparison + technical deep dives on **Gemini 4**, **Gemini Audio / Live API**, **Managed Agents**, and past winning builds. |
 | [05-submission-and-demo-playbook.md](./05-submission-and-demo-playbook.md) | Exact Gavel form schema (including the **one-shot lock** and **max 2 special prizes** rule), Cloud Run checklist, and 3-minute demo script. |
 | [06-project-brief-template.md](./06-project-brief-template.md) | Working scratchpad to lock in our problem, target user, Gemini 4 architecture, and demo flow before coding. |
+| [07-gemini4-apis-and-cloud-run-reference.md](./07-gemini4-apis-and-cloud-run-reference.md) | Verified Gemini 4 model routing (`hydrogen`/`neon`/`carbon`/`live`), Managed Agents Interactions API (`v1beta`) code snippets, verification patterns, and `asia-southeast1` Cloud Run deploy commands. |
+| [08-winning-ideas-and-strategy.md](./08-winning-ideas-and-strategy.md) | Top 5 podium-caliber project proposals mapped to the 4 criteria, judge panel, blacklist compliance, and 2-award strategy, plus today's sprint schedule. |
+| [09-deep-judging-criteria-scorecard.md](./09-deep-judging-criteria-scorecard.md) | Deep operational rubric (Fail vs. Average vs. Podium-Winner) for all 4 judging criteria, Gavel pairwise mechanics, judge-by-judge lens (Prelims + Finals), and pre-ship 40-point scorecard. |
 
 ---
 
