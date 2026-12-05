@@ -26,6 +26,8 @@ This `context/` folder contains all extracted rules, judging criteria, prize bre
 | [11-tech-blueprint.md](./11-tech-blueprint.md) | Copy-paste technical blueprint for Stack A (Managed Agents + Gemini 4), Stack B (Gemini Audio / Live API), single-container Cloud Run `asia-southeast1` deploy, and `$50` quota guardrails. |
 | [12-builder-scaffold-plan.md](./12-builder-scaffold-plan.md) | 4-hour reusable full-stack scaffold & UX plan (Vite + React + Express single container, 1-Click Sample Demo, Pipeline Strip, Verification Trace, Human Approval Gate). |
 | [13-demo-hooks-and-pitch.md](./13-demo-hooks-and-pitch.md) | 0:00–0:10 hooks, 2:50 demo video beat sheets, Gavel pairwise submission templates, and 4:00 PM Open Mic / 5:00 PM Finals stage pitch playbook. |
+| [14-prompt-builders-deck-full-context.md](./14-prompt-builders-deck-full-context.md) | Complete extraction of all 63 slides, speaker notes, image slides, and links from the official Prompt Builders deck. |
+| [15-govtech-research-th-vs-sg.md](./15-govtech-research-th-vs-sg.md) | Cross-country GovTech research (Thailand, Taiwan, Estonia vs. Singapore gaps) and top 3 Civic/GovTech project blueprints. |
 
 ---
 
