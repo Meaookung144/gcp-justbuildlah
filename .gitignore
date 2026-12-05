@@ -1,0 +1,26 @@
+# Environment variables & secrets (CRITICAL: Hackathon rule - no API keys in public repo!)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*credentials*.json
+*service-account*.json
+gcloud-key.json
+
+# OS & Editor
+.DS_Store
+.vscode/
+.idea/
+
+# Dependencies & Build outputs
+node_modules/
+.next/
+dist/
+build/
+out/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
